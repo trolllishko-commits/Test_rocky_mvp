@@ -36,6 +36,9 @@ from PySide6.QtWidgets import (
 )
 
 from rocky_advanced.core.analysis import numeric_summary, time_column
+from rocky_advanced.core.run_workspace import (
+    combine_curve_datasets, combine_snapshot_datasets, dataset_display_name,
+)
 from rocky_advanced.core.profiling import dataset_profile_summary, profile_frame
 from rocky_advanced.core.io import SUPPORTED, SUPPORTED_IMPORT, load_export_folder, read_table
 from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame, evaluate_expression
@@ -296,6 +299,11 @@ class OverviewPage(QWidget):
         self.model.set_frame(field_profile)
 
 
+def descriptor_entity(descriptor: dict) -> str:
+    entity = descriptor.get("entity", "Расчёт")
+    return {"Particles": "Частицы", "ContactData": "Контакты", "Geometry": "Геометрия"}.get(entity, str(entity))
+
+
 class MainWindow(QMainWindow):
     """General-purpose Rocky result exploration and post-processing workspace."""
 
@@ -311,6 +319,14 @@ class MainWindow(QMainWindow):
         self.dataset_geometries: dict[str, dict] = {}
         self.pipelines: dict[str, DataPipeline] = {}
         self.manifest: dict = {}
+        self.run_groups: dict[str, list[str]] = {}
+        self.run_titles: dict[str, str] = {}
+        self.run_manifests: dict[str, dict] = {}
+        self.active_run_id: str | None = None
+        self.run_view_frames: dict[str, pd.DataFrame | None] = {}
+        self.active_view_key = "overview"
+        self.active_tree_selection: tuple[str, str] = ("view", "overview")
+        self.time_records: list[dict] = []
         self.active_dataset: str | None = None
         self.filtered_frame: pd.DataFrame | None = None
         self.current_time_column: str | None = None
@@ -416,64 +432,61 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.addTab(self.boundary_interaction_page, "Взаимодействие с границами")
         self.workspace_tabs.addTab(self.statistics_tabs, "Статистика и графики")
 
+        self.workspace_tabs.tabBar().hide()
+        self.particle_tabs.tabBar().hide()
+        self.statistics_tabs.tabBar().hide()
         layout.addWidget(self.workspace_tabs, 1)
         self.setCentralWidget(central)
 
     def _build_docks(self) -> None:
-        # Left: project and non-destructive processing pipeline.
-        self.explorer_dock = QDockWidget("Проводник проекта", self)
+        self.explorer_dock = QDockWidget("Проект и анализы", self)
         self.explorer_dock.setObjectName("ProjectExplorerDock")
-        self.explorer_tabs = QTabWidget()
-
-        project_page = QWidget()
-        project_layout = QVBoxLayout(project_page)
-        project_layout.setContentsMargins(4, 4, 4, 4)
         self.project_tree = QTreeWidget()
-        self.project_tree.setHeaderLabels(["Наборы данных", "Строки"])
+        self.project_tree.setHeaderHidden(True)
+        self.project_tree.setIndentation(16)
+        self.project_tree.setAnimated(True)
+        self.project_tree.setUniformRowHeights(True)
         self.project_tree.currentItemChanged.connect(self._project_item_changed)
-        project_layout.addWidget(self.project_tree)
-        self.explorer_tabs.addTab(project_page, "Проект")
+        self.explorer_dock.setWidget(self.project_tree)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.explorer_dock)
 
-        pipeline_page = QWidget()
-        pipeline_layout = QVBoxLayout(pipeline_page)
-        self.pipeline_info = QLabel("Pipeline активного набора")
+        self.properties_dock = QDockWidget("Свойства и обработка", self)
+        self.properties_dock.setObjectName("PropertiesDock")
+        self.properties_tabs = QTabWidget()
+
+        properties_page = QWidget()
+        properties_layout = QVBoxLayout(properties_page)
+        self.properties_summary = QLabel("Выберите объект анализа.")
+        self.properties_summary.setWordWrap(True)
+        self.properties_summary.setStyleSheet("color:#94a3b8;padding:5px")
+        properties_layout.addWidget(self.properties_summary)
+        self.properties_table = QTableView()
+        self.properties_model = DataFrameTableModel()
+        self.properties_table.setModel(self.properties_model)
+        self.properties_table.setAlternatingRowColors(True)
+        properties_layout.addWidget(self.properties_table, 1)
+        self.properties_tabs.addTab(properties_page, "Свойства")
+
+        self.pipeline_page = QWidget()
+        pipeline_layout = QVBoxLayout(self.pipeline_page)
+        pipeline_layout.setContentsMargins(8, 8, 8, 8)
+        self.pipeline_info = QLabel("Pipeline активной сущности.")
         self.pipeline_info.setWordWrap(True)
         pipeline_layout.addWidget(self.pipeline_info)
+
+        filter_group = QGroupBox("Фильтр строк")
+        filter_layout = QVBoxLayout(filter_group)
         self.filter_expression = QLineEdit()
-        self.filter_expression.setPlaceholderText("diameter > 0.001 and velocity > 0.2")
-        pipeline_layout.addWidget(self.filter_expression)
+        self.filter_expression.setPlaceholderText("Например: diameter > 0.001 and speed > 0.2")
+        filter_layout.addWidget(self.filter_expression)
         self.filter_help = QLabel(
-            "Фильтр не меняет исходные данные. Для имён полей с пробелами используйте "
-            "col('Coordinate : X'). Пример: material in ['Steel', 'Aluminium']."
+            "Без изменения исходного набора. Для полей с пробелами: col('Coordinate : X')."
         )
         self.filter_help.setWordWrap(True)
         self.filter_help.setStyleSheet("color:#94a3b8;font-size:9pt")
-        pipeline_layout.addWidget(self.filter_help)
-
-        calculator_title = QLabel("Calculator — производные поля")
-        calculator_title.setStyleSheet("font-weight:600;padding-top:8px")
-        pipeline_layout.addWidget(calculator_title)
-        self.derived_name = QLineEdit()
-        self.derived_name.setPlaceholderText("Имя нового поля, например speed")
-        pipeline_layout.addWidget(self.derived_name)
-        self.derived_expression = QLineEdit()
-        self.derived_expression.setPlaceholderText("sqrt(vx**2 + vy**2)")
-        pipeline_layout.addWidget(self.derived_expression)
-        self.calculator_help = QLabel(
-            "Функции: abs, sqrt, log, log10, exp, sin/cos/tan, atan2, hypot, "
-            "minimum, maximum, clip, floor/ceil/round, degrees/radians; константы pi и e. "
-            "Для названий с пробелами: "
-            "col('Coordinate : X'). Новое поле не изменяет исходный набор."
-        )
-        self.calculator_help.setWordWrap(True)
-        self.calculator_help.setStyleSheet("color:#94a3b8;font-size:9pt")
-        pipeline_layout.addWidget(self.calculator_help)
-        calculate_field = QPushButton("Вычислить поле")
-        calculate_field.clicked.connect(self.add_derived_field)
-        pipeline_layout.addWidget(calculate_field)
-
+        filter_layout.addWidget(self.filter_help)
         filter_buttons = QHBoxLayout()
-        add_filter = QPushButton("Добавить фильтр")
+        add_filter = QPushButton("Добавить")
         add_filter.clicked.connect(self.add_filter)
         remove_filter = QPushButton("Удалить")
         remove_filter.clicked.connect(self.remove_filter)
@@ -482,34 +495,39 @@ class MainWindow(QMainWindow):
         filter_buttons.addWidget(add_filter)
         filter_buttons.addWidget(remove_filter)
         filter_buttons.addWidget(reset_filter)
-        pipeline_layout.addLayout(filter_buttons)
+        filter_layout.addLayout(filter_buttons)
+        pipeline_layout.addWidget(filter_group)
+
+        calculator_group = QGroupBox("Вычисляемое поле")
+        calculator_layout = QVBoxLayout(calculator_group)
+        self.derived_name = QLineEdit()
+        self.derived_name.setPlaceholderText("Имя величины, например speed")
+        calculator_layout.addWidget(self.derived_name)
+        self.derived_expression = QLineEdit()
+        self.derived_expression.setPlaceholderText("sqrt(vx**2 + vy**2)")
+        calculator_layout.addWidget(self.derived_expression)
+        self.calculator_help = QLabel(
+            "Безопасные числовые выражения. Новая величина добавляется в результат Pipeline, "
+            "исходный набор не изменяется."
+        )
+        self.calculator_help.setWordWrap(True)
+        self.calculator_help.setStyleSheet("color:#94a3b8;font-size:9pt")
+        calculator_layout.addWidget(self.calculator_help)
+        calculate_field = QPushButton("Вычислить")
+        calculate_field.clicked.connect(self.add_derived_field)
+        calculator_layout.addWidget(calculate_field)
+        pipeline_layout.addWidget(calculator_group)
+
         self.pipeline_tree = QTreeWidget()
-        self.pipeline_tree.setHeaderLabels(["Операции обработки"])
+        self.pipeline_tree.setHeaderHidden(True)
+        self.pipeline_tree.setUniformRowHeights(True)
         self.pipeline_tree.itemChanged.connect(self._pipeline_item_changed)
         pipeline_layout.addWidget(self.pipeline_tree, 1)
-        self.explorer_tabs.addTab(pipeline_page, "Pipeline")
-
-        self.explorer_dock.setWidget(self.explorer_tabs)
-        self.addDockWidget(Qt.LeftDockWidgetArea, self.explorer_dock)
-
-        # Right: contextual data information.
-        self.properties_dock = QDockWidget("Информация и свойства", self)
-        self.properties_dock.setObjectName("PropertiesDock")
-        properties = QWidget()
-        properties_layout = QVBoxLayout(properties)
-        self.properties_summary = QLabel("Выберите набор данных.")
-        self.properties_summary.setWordWrap(True)
-        self.properties_summary.setStyleSheet("color:#94a3b8;padding:5px")
-        properties_layout.addWidget(self.properties_summary)
-        self.properties_table = QTableView()
-        self.properties_model = DataFrameTableModel()
-        self.properties_table.setModel(self.properties_model)
-        properties_layout.addWidget(self.properties_table, 1)
-        self.properties_dock.setWidget(properties)
+        self.properties_tabs.addTab(self.pipeline_page, "Pipeline")
+        self.properties_dock.setWidget(self.properties_tabs)
         self.addDockWidget(Qt.RightDockWidgetArea, self.properties_dock)
 
-        # Bottom: selected time-step data inspector.
-        self.inspector_dock = QDockWidget("Data Inspector", self)
+        self.inspector_dock = QDockWidget("Данные текущего шага", self)
         self.inspector_dock.setObjectName("DataInspectorDock")
         inspector = QWidget()
         inspector_layout = QVBoxLayout(inspector)
@@ -525,26 +543,28 @@ class MainWindow(QMainWindow):
         self.inspector_dock.setWidget(inspector)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.inspector_dock)
 
-        self.resizeDocks([self.explorer_dock, self.properties_dock], [300, 330], Qt.Horizontal)
-        self.resizeDocks([self.inspector_dock], [260], Qt.Vertical)
+        self.resizeDocks([self.explorer_dock, self.properties_dock], [260, 360], Qt.Horizontal)
+        self.resizeDocks([self.inspector_dock], [220], Qt.Vertical)
 
     def _build_timeline(self) -> None:
         bar = QWidget()
         row = QHBoxLayout(bar)
         row.setContentsMargins(8, 4, 8, 4)
         self.play_button = QPushButton("▶")
-        self.play_button.setFixedWidth(42)
-        self.play_button.setToolTip("Воспроизвести временную последовательность")
+        self.play_button.setFixedWidth(38)
         self.play_button.clicked.connect(self.toggle_playback)
         self.previous_button = QPushButton("◀")
-        self.previous_button.setFixedWidth(36)
-        self.previous_button.clicked.connect(lambda: self.time_slider.setValue(max(0, self.time_slider.value() - 1)))
+        self.previous_button.setFixedWidth(34)
+        self.previous_button.clicked.connect(
+            lambda: self.time_slider.setValue(max(0, self.time_slider.value() - 1))
+        )
         self.next_button = QPushButton("▶|")
-        self.next_button.setFixedWidth(36)
-        self.next_button.clicked.connect(lambda: self.time_slider.setValue(min(self.time_slider.maximum(), self.time_slider.value() + 1)))
-        self.time_field = QComboBox()
-        self.time_field.setMinimumWidth(150)
-        self.time_field.currentTextChanged.connect(self._timeline_field_changed)
+        self.next_button.setFixedWidth(34)
+        self.next_button.clicked.connect(
+            lambda: self.time_slider.setValue(min(
+                self.time_slider.maximum(), self.time_slider.value() + 1
+            ))
+        )
         self.time_slider = QSlider(Qt.Horizontal)
         self.time_slider.setRange(0, 0)
         self.time_slider.setEnabled(False)
@@ -552,8 +572,7 @@ class MainWindow(QMainWindow):
         self.time_label = QLabel("Временная шкала недоступна")
         self.time_label.setMinimumWidth(210)
         self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        row.addWidget(QLabel("Поле времени"))
-        row.addWidget(self.time_field)
+        row.addWidget(QLabel("Время расчёта"))
         row.addWidget(self.play_button)
         row.addWidget(self.previous_button)
         row.addWidget(self.time_slider, 1)
@@ -593,7 +612,7 @@ class MainWindow(QMainWindow):
 
         tools_menu = self.menuBar().addMenu("Инструменты")
         action = QAction("Инструменты анализа", self)
-        action.triggered.connect(lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page))
+        action.triggered.connect(lambda: self._navigate_to_view("extensions"))
         tools_menu.addAction(action)
 
     def _build_toolbar(self) -> None:
@@ -618,12 +637,12 @@ class MainWindow(QMainWindow):
             "Импорт таблицы…": self.open_file,
             "Импорт папки Rocky…": self.open_folder,
             "Экспорт выбранных данных…": self.export_filtered_data,
-            "3D View": lambda: self.workspace_tabs.setCurrentWidget(self.spatial_view),
-            "Графики": lambda: self.workspace_tabs.setCurrentWidget(self.plot_page),
-            "Обзор данных": lambda: self.workspace_tabs.setCurrentWidget(self.overview_page),
-            "Инструменты анализа": lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page),
+            "3D View": lambda: self._navigate_to_view("scene"),
+            "Графики": lambda: self._navigate_to_view("plots"),
+            "Обзор данных": lambda: self._navigate_to_view("overview"),
+            "Инструменты анализа": lambda: self._navigate_to_view("extensions"),
             "Проводник проекта": lambda: self.explorer_dock.setVisible(True),
-            "Pipeline": lambda: (self.explorer_dock.setVisible(True), self.explorer_tabs.setCurrentIndex(1)),
+            "Pipeline": lambda: (self.explorer_dock.setVisible(True), self.properties_tabs.setCurrentWidget(self.pipeline_page)),
             "Свойства": lambda: self.properties_dock.setVisible(True),
             "Data Inspector": lambda: self.inspector_dock.setVisible(True),
             "Сбросить Pipeline": self.reset_pipeline,
@@ -649,31 +668,49 @@ class MainWindow(QMainWindow):
         return candidate
 
     def _add_dataset(
-        self,
-        name: str,
-        frame: pd.DataFrame,
-        source: str,
-        source_info: dict | None = None,
-        geometry: dict | None = None,
+        self, name: str, frame: pd.DataFrame, source: str,
+        source_info: dict | None = None, geometry: dict | None = None,
     ) -> str:
         key = self._unique_name(name)
+        descriptor = dict(source_info or {})
+        descriptor.setdefault("source_kind", "file")
+        descriptor.setdefault("source_path", source)
+        descriptor.setdefault("source_key", "")
+        columns = {str(column).strip().lower() for column in frame.columns}
+        particle_like = (
+            {"x", "y", "z"}.issubset(columns)
+            and bool(columns.intersection({"particle_id", "particle id", "id"}))
+            and bool(columns.intersection({"time", "time_s", "time (s)", "simulation time", "t"}))
+        )
+        entity = str(descriptor.get("entity") or (
+            "Geometry" if geometry is not None else "Particles" if particle_like else "Study"
+        ))
+        data_kind = str(descriptor.get("data_kind") or (
+            "geometry" if geometry is not None else "particle_snapshots" if particle_like else "table"
+        ))
+        run_id = str(descriptor.get("run_id") or f"dataset:{key}")
+        run_title = str(descriptor.get("run_title") or Path(source).stem or key)
+
         self.datasets[key] = frame
         self.dataset_sources[key] = source
         self.pipelines[key] = DataPipeline()
         if geometry is not None:
             self.dataset_geometries[key] = geometry
-        descriptor = dict(source_info or {})
-        descriptor.setdefault("source_kind", "file")
-        descriptor.setdefault("source_path", source)
-        descriptor.setdefault("source_key", "")
         self.dataset_descriptors[key] = {
             "source_kind": descriptor["source_kind"],
             "source_path": str(descriptor.get("source_path", "") or ""),
             "source_key": str(descriptor.get("source_key", "") or ""),
             "source": str(source or ""),
+            "run_id": run_id, "run_title": run_title,
+            "entity": entity, "data_kind": data_kind,
+            "source_file": str(descriptor.get("source_file", "") or ""),
+            "manifest_name": str(descriptor.get("manifest_name", "") or ""),
+            "time_step_index": descriptor.get("time_step_index"),
         }
+        self.run_groups.setdefault(run_id, []).append(key)
+        self.run_titles[run_id] = run_title
         if self.active_dataset is None:
-            self.active_dataset = key
+            self.active_dataset, self.active_run_id = key, run_id
         return key
 
     def open_file(self) -> None:
@@ -734,21 +771,33 @@ class MainWindow(QMainWindow):
     def _import_finished(self, payload: dict) -> None:
         self._finish_import_ui()
         imported = []
+        manifest = payload.get("manifest", {})
         for dataset in payload.get("datasets", []):
-            key = self._add_dataset(
-                str(dataset["name"]),
-                dataset["frame"],
-                str(dataset.get("source", "")),
-                source_info=dataset,
-                geometry=dataset.get("geometry"),
+            name = self._add_dataset(
+                str(dataset["name"]), dataset["frame"], str(dataset.get("source", "")),
+                source_info=dataset, geometry=dataset.get("geometry"),
             )
-            imported.append(key)
-
-        self.manifest = payload.get("manifest", {})
+            imported.append(name)
+        self.manifest = manifest
+        for run_id in {self.dataset_descriptors[name]["run_id"] for name in imported}:
+            self.run_manifests[run_id] = manifest
         if imported:
+            self.active_run_id = self.dataset_descriptors[imported[0]].get("run_id")
+            initial = self._find_run_dataset(
+                entity="Particles", kinds=("particle_snapshots",), run_id=self.active_run_id
+            ) or imported[0]
+            default_view = (
+                "scene" if self.dataset_descriptors.get(initial, {}).get("entity") == "Particles"
+                else "contacts" if self.dataset_descriptors.get(initial, {}).get("entity") == "ContactData"
+                else "overview"
+            )
+            self.active_dataset = initial
+            self.active_view_key = default_view
+            self.active_tree_selection = ("view", default_view)
             self._refresh_project_tree()
-            self._activate_dataset(imported[0])
-        warnings = self.manifest.get("warnings", [])
+            self._refresh_dataset_workspace()
+            self._show_view(default_view)
+        warnings = manifest.get("warnings", [])
         if warnings:
             preview = "\n".join(str(warning) for warning in warnings[:15])
             QMessageBox.warning(
@@ -756,8 +805,7 @@ class MainWindow(QMainWindow):
                 preview + (f"\n… и ещё {len(warnings) - 15}" if len(warnings) > 15 else ""),
             )
         self.statusBar().showMessage(
-            f"Импортировано наборов: {len(imported)}. "
-            f"Всего в проекте: {len(self.datasets)}."
+            f"Расчёт загружен как единый проект. Наборов: {len(imported)}."
         )
 
     def _import_failed(self, message: str) -> None:
@@ -893,6 +941,10 @@ class MainWindow(QMainWindow):
 
         # Replace the current project only after at least one source was loaded.
         self.datasets.clear()
+        self.run_groups.clear()
+        self.run_titles.clear()
+        self.run_manifests.clear()
+        self.run_view_frames.clear()
         self.dataset_sources.clear()
         self.dataset_descriptors.clear()
         self.dataset_geometries.clear()
@@ -924,6 +976,8 @@ class MainWindow(QMainWindow):
             "warnings": warnings,
             "restored_manifests": payload.get("manifests", []),
         }
+        for run_id in self.run_groups:
+            self.run_manifests[run_id] = self.manifest
         self.active_dataset = (
             session.get("active_dataset")
             if session.get("active_dataset") in self.datasets
@@ -934,13 +988,9 @@ class MainWindow(QMainWindow):
         if self.active_dataset is not None:
             self._activate_dataset(self.active_dataset)
 
-        active_time = session.get("active_time_field")
-        if active_time and self.time_field.findText(active_time) >= 0:
-            self.time_field.setCurrentText(active_time)
-            self._timeline_field_changed(active_time)
-            self.time_slider.setValue(
-                min(int(session.get("time_index", 0)), self.time_slider.maximum())
-            )
+        self.time_slider.setValue(
+            min(int(session.get("time_index", 0)), self.time_slider.maximum())
+        )
 
         tab_index = min(
             int(session.get("workspace_tab", 0)),
@@ -1015,34 +1065,228 @@ class MainWindow(QMainWindow):
         self.command_search.clearFocus()
         match()
 
+    def _add_tree_group(self, parent, title: str):
+        item = QTreeWidgetItem(parent, [title])
+        item.setFlags(item.flags() & ~Qt.ItemIsSelectable)
+        return item
+
+    def _add_tree_view(self, parent, title: str, key: str, enabled: bool = True):
+        item = QTreeWidgetItem(parent, [title])
+        item.setData(0, Qt.UserRole, ("view", key))
+        item.setDisabled(not enabled)
+        self.nav_items[key] = item
+        return item
+
+    def _has_entity(self, entity: str) -> bool:
+        names = self.run_groups.get(self.active_run_id or "", []) or list(self.datasets)
+        return any(self.dataset_descriptors.get(name, {}).get("entity") == entity for name in names)
+
     def _refresh_project_tree(self) -> None:
         self.project_tree.blockSignals(True)
         self.project_tree.clear()
-        for name, frame in self.datasets.items():
-            item = QTreeWidgetItem([name, f"{len(frame):,}"])
-            item.setData(0, Qt.UserRole, name)
-            item.setToolTip(0, self.dataset_sources.get(name, ""))
-            self.project_tree.addTopLevelItem(item)
-            item.setSelected(name == self.active_dataset)
+        self.nav_items = {}
+        project = QTreeWidgetItem(self.project_tree, ["Проект"])
+        project.setFlags(project.flags() & ~Qt.ItemIsSelectable)
+        self._add_tree_view(project, "Обзор", "overview", bool(self.datasets))
+
+        particle_group = self._add_tree_group(project, "Частицы")
+        has_particles = self._has_entity("Particles")
+        for title, key in (
+            ("3D-сцена", "scene"),
+            ("Траектории и кинематика", "particle_kinematics"),
+            ("Распределения свойств", "distribution"),
+            ("Гранулометрия", "granulometry"),
+            ("Пространственные выборки", "spatial_selection"),
+            ("Измерительные сечения и RTD", "flow"),
+            ("Вибрационный анализ", "vibration"),
+        ):
+            self._add_tree_view(particle_group, title, key, has_particles)
+        particle_group.setExpanded(True)
+
+        contact_group = self._add_tree_group(project, "Контакты и силы")
+        has_contacts = self._has_entity("ContactData")
+        self._add_tree_view(contact_group, "Анализ контактов", "contacts", has_contacts)
+        self._add_tree_view(contact_group, "Взаимодействие с границами", "boundaries", has_contacts)
+
+        history_group = self._add_tree_group(project, "История расчёта")
+        has_curves = any(
+            descriptor.get("data_kind") == "curve"
+            for descriptor in self.dataset_descriptors.values()
+        )
+        self._add_tree_view(history_group, "Графики", "plots", has_curves or bool(self.datasets))
+        self._add_tree_view(history_group, "Временные сигналы и FFT", "signals", has_curves or bool(self.datasets))
+        self._add_tree_view(history_group, "Расширения", "extensions", bool(self.datasets))
+
+        sources_group = self._add_tree_group(project, "Источники данных")
+        for run_id, names in self.run_groups.items():
+            run_item = self._add_tree_group(sources_group, self.run_titles.get(run_id, "Расчёт"))
+            run_item.setToolTip(0, run_id)
+            for name in names:
+                descriptor = self.dataset_descriptors.get(name, {})
+                child = QTreeWidgetItem([
+                    dataset_display_name(name, descriptor) + f"  ({len(self.datasets[name]):,})"
+                ])
+                child.setData(0, Qt.UserRole, ("dataset", name))
+                child.setToolTip(0, self.dataset_sources.get(name, ""))
+                run_item.addChild(child)
+        sources_group.setExpanded(False)
+        project.setExpanded(True)
+
+        selected = None
+        if self.active_tree_selection[0] == "view":
+            selected = self.nav_items.get(self.active_tree_selection[1])
+        elif self.active_tree_selection[0] == "dataset":
+            target = self.active_tree_selection[1]
+            for i in range(sources_group.childCount()):
+                run_item = sources_group.child(i)
+                for j in range(run_item.childCount()):
+                    child = run_item.child(j)
+                    if child.data(0, Qt.UserRole) == ("dataset", target):
+                        sources_group.setExpanded(True)
+                        run_item.setExpanded(True)
+                        selected = child
+                        break
+                if selected is not None:
+                    break
+        if selected is not None:
+            self.project_tree.setCurrentItem(selected)
         self.project_tree.resizeColumnToContents(0)
         self.project_tree.blockSignals(False)
+
+    def _dataset_for_view(self, key: str) -> str | None:
+        entity = None
+        kinds: tuple[str, ...] = ()
+        if key in {
+            "scene", "particle_kinematics", "distribution", "granulometry",
+            "spatial_selection", "flow", "vibration",
+        }:
+            entity, kinds = "Particles", ("particle_snapshots",)
+        elif key in {"contacts", "boundaries"}:
+            entity, kinds = "ContactData", ("contact_grid_functions", "contact_grid_function")
+        elif key in {"plots", "signals"}:
+            kinds = ("curve",)
+
+        def search(names):
+            for name in names:
+                descriptor = self.dataset_descriptors.get(name, {})
+                if entity and descriptor.get("entity") != entity:
+                    continue
+                if kinds and descriptor.get("data_kind") not in kinds:
+                    continue
+                return name
+            return None
+
+        local = search(self.run_groups.get(self.active_run_id or "", []))
+        if local:
+            return local
+        if entity is not None or kinds:
+            for names in self.run_groups.values():
+                found = search(names)
+                if found:
+                    return found
+            return None
+        return self.active_dataset or next(iter(self.datasets), None)
+
+    def _show_view(self, key: str) -> None:
+        if key == "overview":
+            self.workspace_tabs.setCurrentWidget(self.overview_page)
+        elif key == "scene":
+            self.workspace_tabs.setCurrentWidget(self.particle_tabs)
+            self.particle_tabs.setCurrentWidget(self.spatial_view)
+        elif key == "particle_kinematics":
+            self.workspace_tabs.setCurrentWidget(self.particle_tabs)
+            self.particle_tabs.setCurrentWidget(self.particle_analysis_page)
+        elif key == "distribution":
+            self.workspace_tabs.setCurrentWidget(self.particle_tabs)
+            self.particle_tabs.setCurrentWidget(self.distribution_page)
+        elif key == "granulometry":
+            self.workspace_tabs.setCurrentWidget(self.particle_tabs)
+            self.particle_tabs.setCurrentWidget(self.granulometry_page)
+        elif key == "spatial_selection":
+            self.workspace_tabs.setCurrentWidget(self.particle_tabs)
+            self.particle_tabs.setCurrentWidget(self.spatial_selection_page)
+        elif key == "flow":
+            self.workspace_tabs.setCurrentWidget(self.statistics_tabs)
+            self.statistics_tabs.setCurrentWidget(self.flow_analysis_page)
+        elif key == "vibration":
+            self.workspace_tabs.setCurrentWidget(self.statistics_tabs)
+            self.statistics_tabs.setCurrentWidget(self.vibration_analysis_page)
+        elif key == "contacts":
+            self.workspace_tabs.setCurrentWidget(self.contact_analysis_page)
+        elif key == "boundaries":
+            self.workspace_tabs.setCurrentWidget(self.boundary_interaction_page)
+        elif key == "plots":
+            self.workspace_tabs.setCurrentWidget(self.statistics_tabs)
+            self.statistics_tabs.setCurrentWidget(self.plot_page)
+        elif key == "signals":
+            self.workspace_tabs.setCurrentWidget(self.statistics_tabs)
+            self.statistics_tabs.setCurrentWidget(self.signal_analysis_page)
+        elif key == "extensions":
+            self.workspace_tabs.setCurrentWidget(self.statistics_tabs)
+            self.statistics_tabs.setCurrentWidget(self.analysis_page)
+
+    def _navigate_to_view(self, key: str) -> None:
+        self.active_view_key = key
+        self.active_tree_selection = ("view", key)
+        name = self._dataset_for_view(key)
+        requires_entity = key in {
+            "scene", "particle_kinematics", "distribution", "granulometry",
+            "spatial_selection", "flow", "vibration", "contacts", "boundaries",
+        }
+        if name and name in self.datasets and name != self.active_dataset:
+            self.active_dataset = name
+            self.active_run_id = self.dataset_descriptors.get(name, {}).get("run_id")
+            self.current_time_index = 0
+            self._refresh_dataset_workspace()
+        elif name is None and requires_entity:
+            self.active_dataset = None
+            self._clear_workspace()
+        self._show_view(key)
+        self._refresh_project_tree()
+        if name is None and requires_entity:
+            self.statusBar().showMessage("Для выбранного анализа нет соответствующего набора данных.")
+
+    def _navigate_to_dataset(self, name: str) -> None:
+        if name not in self.datasets:
+            return
+        descriptor = self.dataset_descriptors.get(name, {})
+        key = (
+            "scene" if descriptor.get("entity") == "Particles"
+            else "contacts" if descriptor.get("entity") == "ContactData"
+            else "plots" if descriptor.get("data_kind") == "curve"
+            else "overview"
+        )
+        self.active_view_key = key
+        self.active_tree_selection = ("dataset", name)
+        if name != self.active_dataset:
+            self.active_dataset = name
+            self.active_run_id = descriptor.get("run_id")
+            self.current_time_index = 0
+            self._refresh_dataset_workspace()
+        self._show_view(key)
+        self._refresh_project_tree()
 
     def _project_item_changed(self, current: QTreeWidgetItem | None, _previous) -> None:
         if current is None:
             return
-        name = current.data(0, Qt.UserRole)
-        if name in self.datasets and name != self.active_dataset:
-            self._activate_dataset(name)
+        item_data = current.data(0, Qt.UserRole)
+        if not isinstance(item_data, tuple) or len(item_data) != 2:
+            return
+        kind, identifier = item_data
+        if kind == "view":
+            self._navigate_to_view(str(identifier))
+        elif kind == "dataset":
+            self._navigate_to_dataset(str(identifier))
 
     def _activate_dataset(self, name: str) -> None:
         if name not in self.datasets:
             return
         self.active_dataset = name
+        self.active_run_id = self.dataset_descriptors.get(name, {}).get("run_id")
         self.current_time_index = 0
         self._refresh_project_tree()
         self._refresh_dataset_workspace()
 
-    # ------------------------------------------------------------------
     # Non-destructive processing pipeline
     # ------------------------------------------------------------------
     def _active_pipeline(self) -> DataPipeline:
@@ -1188,48 +1432,125 @@ class MainWindow(QMainWindow):
             return pd.DataFrame()
         return self._active_pipeline().apply(self.datasets[self.active_dataset])
 
+    def _processed_dataset(self, name: str) -> pd.DataFrame:
+        return self.pipelines.get(name, DataPipeline()).apply(self.datasets[name])
+
+    def _find_run_dataset(
+        self, *, entity: str | None = None, kinds: tuple[str, ...] = (),
+        run_id: str | None = None,
+    ) -> str | None:
+        run_id = run_id or self.active_run_id
+        if not run_id:
+            return None
+        for name in self.run_groups.get(run_id, []):
+            descriptor = self.dataset_descriptors.get(name, {})
+            if entity and descriptor.get("entity") != entity:
+                continue
+            if kinds and descriptor.get("data_kind") not in kinds:
+                continue
+            return name
+        return None
+
+    def _active_run_geometry(self):
+        for name in self.run_groups.get(self.active_run_id or "", []):
+            geometry = self.dataset_geometries.get(name)
+            if geometry is not None:
+                return geometry
+        return self.dataset_geometries.get(self.active_dataset or "")
+
+    def _build_run_view_frames(self) -> dict[str, pd.DataFrame | None]:
+        run_id = self.active_run_id
+        names = self.run_groups.get(run_id or "", [])
+        particle_name = self._find_run_dataset(
+            entity="Particles", kinds=("particle_snapshots",), run_id=run_id
+        )
+        if particle_name is None:
+            particle_name = next(
+                (
+                    name for name in names
+                    if self.dataset_descriptors.get(name, {}).get("entity") == "Particles"
+                    and {"x", "y", "z"}.issubset(
+                        {str(column).strip().lower() for column in self.datasets[name].columns}
+                    )
+                ),
+                None,
+            )
+        contact_items = [
+            (name, self._processed_dataset(name))
+            for name in names
+            if self.dataset_descriptors.get(name, {}).get("entity") == "ContactData"
+            and self.dataset_descriptors.get(name, {}).get("data_kind") in {
+                "contact_grid_functions", "contact_grid_function"
+            }
+        ]
+        contacts, contact_warnings = combine_snapshot_datasets(contact_items)
+        curve_items = [
+            (name, self._processed_dataset(name), self.dataset_descriptors.get(name, {}))
+            for name in names
+            if self.dataset_descriptors.get(name, {}).get("data_kind") == "curve"
+        ]
+        curves, curve_warnings = combine_curve_datasets(curve_items)
+        if (contact_warnings or curve_warnings) and run_id:
+            run_manifest = dict(self.run_manifests.get(run_id, self.manifest))
+            run_manifest["analysis_warnings"] = list(contact_warnings) + list(curve_warnings)
+            self.run_manifests[run_id] = run_manifest
+        particles = self._processed_dataset(particle_name) if particle_name else None
+        if particles is None and self.active_dataset:
+            if self.dataset_descriptors.get(self.active_dataset, {}).get("entity") == "Particles":
+                particles = self._processed_dataset(self.active_dataset)
+        return {
+            "particles": particles, "contacts": contacts,
+            "curves": curves if not curves.empty else None,
+        }
+
     def _refresh_dataset_workspace(self) -> None:
         if self.active_dataset is None:
             self._clear_workspace()
             return
         raw = self.datasets[self.active_dataset]
         try:
-            self.filtered_frame = self._filtered_data()
+            self.filtered_frame = self._processed_dataset(self.active_dataset)
+            self.run_view_frames = self._build_run_view_frames()
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка Pipeline", str(exc))
             self.filtered_frame = raw.copy()
-
+            self.run_view_frames = {"particles": None, "contacts": None, "curves": None}
+        particles = self.run_view_frames.get("particles")
+        contacts = self.run_view_frames.get("contacts")
+        curves = self.run_view_frames.get("curves")
+        descriptor = self.dataset_descriptors.get(self.active_dataset, {})
+        run_manifest = self.run_manifests.get(self.active_run_id or "", self.manifest)
         self._refresh_pipeline_tree()
         self.overview_page.set_frame(
-            raw,
-            self.active_dataset,
-            descriptor=self.dataset_descriptors.get(self.active_dataset or "", {}),
-            manifest=self.manifest,
+            raw, self.run_titles.get(self.active_run_id or "", self.active_dataset),
+            descriptor=descriptor, manifest=run_manifest,
         )
-        self.particle_analysis_page.set_dataset(self.filtered_frame)
-        self.distribution_page.set_frame(self.filtered_frame)
-        self.granulometry_page.set_frame(self.filtered_frame)
-        self.spatial_selection_page.set_frame(self.filtered_frame)
-        self.contact_analysis_page.set_dataset(self.filtered_frame)
-        self.boundary_interaction_page.set_dataset(self.filtered_frame)
-        self.plot_page.set_frame(self.filtered_frame)
-        self.flow_analysis_page.set_dataset(self.filtered_frame)
-        self.signal_analysis_page.set_frame(self.filtered_frame)
-        self.vibration_analysis_page.set_dataset(self.filtered_frame)
-        self.analysis_page.set_frame(self.filtered_frame)
+        self.particle_analysis_page.set_dataset(particles)
+        self.distribution_page.set_frame(particles)
+        self.granulometry_page.set_frame(particles)
+        self.spatial_selection_page.set_frame(particles)
+        self.flow_analysis_page.set_dataset(particles)
+        self.vibration_analysis_page.set_dataset(particles)
+        self.contact_analysis_page.set_dataset(contacts)
+        self.boundary_interaction_page.set_dataset(contacts)
+        statistics_frame = curves if curves is not None else particles
+        self.plot_page.set_frame(statistics_frame)
+        self.signal_analysis_page.set_frame(curves)
+        self.analysis_page.set_frame(statistics_frame)
         self._refresh_properties(raw)
         self._refresh_timeline()
         self._refresh_time_dependent_views()
 
     def _refresh_properties(self, frame: pd.DataFrame) -> None:
         source = self.dataset_sources.get(self.active_dataset or "", "")
+        descriptor = self.dataset_descriptors.get(self.active_dataset or "", {})
+        processed = len(self.filtered_frame) if self.filtered_frame is not None else 0
         self.properties_summary.setText(
-            f"{self.active_dataset}\n"
-            f"Источник: {source}\n"
-            f"Исходных строк: {len(frame):,}\n"
-            f"После Pipeline: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,}\n"
-            "Единицы не восстанавливаются по названию поля; они показываются только если "
-            "переданы источником данных."
+            f"Расчёт: {self.run_titles.get(self.active_run_id or '', '—')}\n"
+            f"Сущность: {descriptor.get('entity', 'не определена')}\n"
+            f"Набор: {self.active_dataset}\nИсточник: {source}\n"
+            f"Записей: {len(frame):,}; после Pipeline: {processed:,}\n"
+            "Единицы указываются только по подтверждённым метаданным."
         )
         records = []
         for column in frame.columns:
@@ -1237,93 +1558,93 @@ class MainWindow(QMainWindow):
             numeric = pd.to_numeric(series, errors="coerce")
             is_numeric = pd.api.types.is_numeric_dtype(series)
             records.append({
-                "Поле": str(column),
-                "Тип": str(series.dtype),
-                "Единица": "не указана",
-                "Происхождение": "исходный набор",
-                "Заполнено": int(series.notna().sum()),
-                "Пропуски": int(series.isna().sum()),
+                "Поле": str(column), "Тип": str(series.dtype), "Единица": "не указана",
+                "Происхождение": str(descriptor.get("source_kind", "исходный набор")),
+                "Заполнено": int(series.notna().sum()), "Пропуски": int(series.isna().sum()),
                 "Минимум": numeric.min() if is_numeric and numeric.notna().any() else "",
                 "Максимум": numeric.max() if is_numeric and numeric.notna().any() else "",
             })
         self.properties_model.set_frame(pd.DataFrame(records))
 
     def _refresh_timeline(self) -> None:
-        frame = self.filtered_frame
-        previous = self.time_field.currentText()
-        numeric_fields = [] if frame is None else [
-            str(column) for column in frame.select_dtypes(include="number").columns
-        ]
-        preferred = time_column(frame) if frame is not None else None
-        self.time_field.blockSignals(True)
-        self.time_field.clear()
-        self.time_field.addItems(numeric_fields)
-        self.time_field.setCurrentIndex(-1)
-        if previous in numeric_fields:
-            self.time_field.setCurrentText(previous)
-        elif preferred in numeric_fields:
-            self.time_field.setCurrentText(preferred)
-        self.time_field.blockSignals(False)
-        self.current_time_column = self.time_field.currentText() or None
-        self.current_time_index = 0
-        self._update_timeline_values()
-
-    def _update_timeline_values(self) -> None:
-        frame = self.filtered_frame
-        self.time_values = []
-        if (
-            frame is not None
-            and self.current_time_column in frame.columns
-        ):
-            values = pd.to_numeric(
-                frame[self.current_time_column], errors="coerce"
-            ).dropna().unique()
-            self.time_values = sorted(float(value) for value in values)
+        self.time_records = []
+        particles = self.run_view_frames.get("particles")
+        curves = self.run_view_frames.get("curves")
+        frame = particles if particles is not None else curves
+        if frame is not None and not frame.empty:
+            physical_time = time_column(frame)
+            if physical_time:
+                values = pd.to_numeric(frame[physical_time], errors="coerce")
+                if "time_step_index" in frame.columns:
+                    steps = pd.to_numeric(frame["time_step_index"], errors="coerce")
+                    indexed = pd.DataFrame({"time": values, "step": steps}).dropna(subset=["time"])
+                    grouped = indexed.groupby("time", sort=True)["step"].first()
+                    self.time_records = [
+                        {"time": float(t), "step": int(step) if pd.notna(step) else None}
+                        for t, step in grouped.items()
+                    ]
+                else:
+                    self.time_records = [
+                        {"time": float(value), "step": None}
+                        for value in sorted(values.dropna().unique())
+                    ]
+        self.time_values = [record["time"] for record in self.time_records]
+        self.current_time_column = time_column(
+            self.run_view_frames.get("particles")
+            if self.run_view_frames.get("particles") is not None
+            else self.run_view_frames.get("curves")
+        )
+        self.current_time_index = min(self.current_time_index, max(0, len(self.time_values) - 1))
         self.time_slider.blockSignals(True)
         self.time_slider.setEnabled(bool(self.time_values))
         self.time_slider.setRange(0, max(0, len(self.time_values) - 1))
-        self.current_time_index = min(
-            self.current_time_index, max(0, len(self.time_values) - 1)
-        )
         self.time_slider.setValue(self.current_time_index)
         self.time_slider.blockSignals(False)
 
-    def _timeline_field_changed(self, field_name: str) -> None:
-        self.current_time_column = field_name or None
-        self.current_time_index = 0
-        self._update_timeline_values()
-        self._refresh_time_dependent_views()
+    def _frame_at_current_time(self, frame: pd.DataFrame | None) -> pd.DataFrame:
+        if frame is None or frame.empty or not self.time_records:
+            return frame if frame is not None else pd.DataFrame()
+        record = self.time_records[self.current_time_index]
+        if record.get("step") is not None:
+            step_name = next(
+                (column for column in ("time_step_index", "_time_step_index") if column in frame.columns),
+                None,
+            )
+            if step_name:
+                values = pd.to_numeric(frame[step_name], errors="coerce")
+                return frame.loc[values == float(record["step"])]
+        physical_time = time_column(frame)
+        if physical_time:
+            values = pd.to_numeric(frame[physical_time], errors="coerce")
+            return frame.loc[values == float(record["time"])]
+        return frame
 
     def _current_frame(self) -> pd.DataFrame:
-        frame = self.filtered_frame if self.filtered_frame is not None else pd.DataFrame()
-        if not self.time_values or self.current_time_column is None or frame.empty:
-            return frame
-        current = self.time_values[self.current_time_index]
-        values = pd.to_numeric(frame[self.current_time_column], errors="coerce")
-        return frame.loc[values == current]
+        return self._frame_at_current_time(self.filtered_frame)
 
     def _refresh_time_dependent_views(self) -> None:
-        frame = self._current_frame()
-        self.spatial_view.set_frame(
-            frame,
-            geometry=self.dataset_geometries.get(self.active_dataset or ""),
-        )
-        self.inspector_model.set_frame(frame.head(5000))
+        particle_frame = self._frame_at_current_time(self.run_view_frames.get("particles"))
+        contact_frame = self._frame_at_current_time(self.run_view_frames.get("contacts"))
+        active_frame = self._current_frame()
+        self.spatial_view.set_frame(particle_frame, geometry=self._active_run_geometry())
+        self.contact_analysis_page.set_dataset(contact_frame if len(contact_frame.columns) else None)
+        self.boundary_interaction_page.set_dataset(contact_frame if len(contact_frame.columns) else None)
+        self.inspector_model.set_frame(active_frame.head(5000))
         if self.time_values:
             current = self.time_values[self.current_time_index]
             self.time_label.setText(
-                f"{self.current_time_index + 1:,}/{len(self.time_values):,}    "
-                f"{self.current_time_column} = {current:.7g}"
+                f"{self.current_time_index + 1:,}/{len(self.time_values):,}    t = {current:.7g}"
             )
         else:
             self.time_label.setText("Временная шкала недоступна")
         self.inspector_summary.setText(
-            f"Строк в выбранном состоянии: {len(frame):,}. "
-            f"Показано в таблице: {min(len(frame), 5000):,}."
+            f"Записей в текущем срезе: {len(active_frame):,}. "
+            f"В таблице показано: {min(len(active_frame), 5000):,}."
         )
+        entity = descriptor_entity(self.dataset_descriptors.get(self.active_dataset or "", {}))
         self.statusBar().showMessage(
-            f"Набор: {self.active_dataset}. "
-            f"После фильтрации: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,} строк."
+            f"Расчёт: {self.run_titles.get(self.active_run_id or '', self.active_dataset)}. "
+            f"Объект: {entity}. Записей в срезе: {len(active_frame):,}."
         )
 
     def _time_index_changed(self, index: int) -> None:
@@ -1353,35 +1674,37 @@ class MainWindow(QMainWindow):
 
     def _clear_workspace(self) -> None:
         self.filtered_frame = None
-        self.spatial_view.set_frame(None)
+        self.run_view_frames = {}
+        self.time_records = []
+        self.time_values = []
+        self.current_time_column = None
+        self.current_time_index = 0
         self.particle_analysis_page.set_dataset(None)
         self.distribution_page.set_frame(None)
         self.granulometry_page.set_frame(None)
         self.spatial_selection_page.set_frame(None)
+        self.flow_analysis_page.set_dataset(None)
+        self.vibration_analysis_page.set_dataset(None)
         self.contact_analysis_page.set_dataset(None)
         self.boundary_interaction_page.set_dataset(None)
         self.plot_page.set_frame(None)
-        self.flow_analysis_page.set_dataset(None)
         self.signal_analysis_page.set_frame(None)
-        self.vibration_analysis_page.set_dataset(None)
-        self.overview_page.set_frame(None)
         self.analysis_page.set_frame(None)
-        self.properties_model.set_frame(None)
-        self.inspector_model.set_frame(None)
-        self.project_tree.clear()
+        self.overview_page.set_frame(pd.DataFrame(), "—", descriptor={}, manifest={})
+        self.spatial_view.set_frame(None)
+        self.properties_summary.setText("Нет активного набора данных.")
+        self.properties_model.set_frame(pd.DataFrame())
+        self.inspector_model.set_frame(pd.DataFrame())
+        self.inspector_summary.setText("Нет активного набора данных.")
         self.pipeline_tree.clear()
-        self.time_values = []
-        self.time_field.blockSignals(True)
-        self.time_field.clear()
-        self.time_field.blockSignals(False)
-        self.current_time_column = None
-        self.time_slider.setRange(0, 0)
+        self.pipeline_info.setText("Pipeline не выбран.")
+        self.time_slider.blockSignals(True)
         self.time_slider.setEnabled(False)
+        self.time_slider.setRange(0, 0)
+        self.time_slider.setValue(0)
+        self.time_slider.blockSignals(False)
         self.time_label.setText("Временная шкала недоступна")
 
-    # ------------------------------------------------------------------
-    # Export and demonstration data
-    # ------------------------------------------------------------------
     def export_filtered_data(self) -> None:
         if self.active_dataset is None:
             QMessageBox.information(self, "Нет данных", "Сначала импортируйте набор данных.")
@@ -1428,12 +1751,23 @@ class MainWindow(QMainWindow):
                     "source_kind": "demo",
                     "source_path": "",
                     "source_key": name,
+                    "run_id": "demo:built-in",
+                    "run_title": "Демонстрационные данные",
+                    "entity": "Particles" if "Particle snapshots" in name else "Study",
+                    "data_kind": "particle_snapshots" if "Particle snapshots" in name else "curve",
                 },
             ))
         if imported:
-            self.active_dataset = imported[0]
+            self.active_run_id = "demo:built-in"
+            self.active_dataset = next(
+                (name for name in imported if self.dataset_descriptors[name].get("entity") == "Particles"),
+                imported[0],
+            )
+            self.active_view_key = "scene"
+            self.active_tree_selection = ("view", "scene")
             self._refresh_project_tree()
-            self._activate_dataset(imported[0])
+            self._refresh_dataset_workspace()
+            self._show_view("scene")
 
     def closeEvent(self, event) -> None:
         self.play_timer.stop()

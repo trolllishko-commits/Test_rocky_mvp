@@ -55,6 +55,13 @@ def validate_workspace_session(data: Any) -> dict[str, Any]:
             "source_path": source_path,
             "source_key": source_key,
             "source": str(item.get("source", source_path) or ""),
+            "run_id": str(item.get("run_id", "") or ""),
+            "run_title": str(item.get("run_title", "") or ""),
+            "entity": str(item.get("entity", "Study") or "Study"),
+            "data_kind": str(item.get("data_kind", "table") or "table"),
+            "source_file": str(item.get("source_file", "") or ""),
+            "manifest_name": str(item.get("manifest_name", "") or ""),
+            "time_step_index": item.get("time_step_index"),
             "pipeline": pipeline,
         })
         seen_names.add(name)

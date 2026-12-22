@@ -8,9 +8,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget, QTreeWidget, QTreeWidgetItem,
+    QGroupBox, QGridLayout, QMenu, QLineEdit,
 )
 
+from rocky_advanced.core.field_catalog import (
+    group_fields, is_particle_id_candidate, is_physical_time_candidate,
+    coordinate_axis, preferred_particle_field, validate_particle_id_field,
+)
 from rocky_advanced.core.particle_analysis import (
     derive_particle_kinematics,
     directional_transport_metrics,
@@ -56,68 +61,109 @@ def _make_axis_spin(value: float = 0.0) -> QDoubleSpinBox:
 
 
 class ParticleAnalysisPage(QWidget):
-    """GUI for ID-based particle kinematics and transport metrics."""
+    """Particle trajectories with a semantic, grouped field browser."""
+
+    ROLE_LABELS = {
+        "id": "Идентификатор частицы", "time": "Физическое время",
+        "x": "Координата X", "y": "Координата Y", "z": "Координата Z",
+    }
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.dataset: pd.DataFrame | None = None
         self.derived: pd.DataFrame | None = None
         self.summary: pd.DataFrame | None = None
-        self.particle_select = QComboBox()
+        self.field_roles = {key: None for key in self.ROLE_LABELS}
+        self.id_is_valid = False
 
         root = QVBoxLayout(self)
-        hint = QLabel(
-            "Расчёт траекторий требует устойчивого идентификатора частицы, "
-            "сохранённого между временными шагами. Индекс строки или порядок "
-            "частиц в snapshot не считается идентификатором."
+        self.hint = QLabel(
+            "Для траекторий нужен устойчивый ID, уникальный внутри каждого снимка "
+            "и повторяющийся между моментами времени. particle_index — локальный индекс снимка."
         )
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color:#fbbf24;padding:8px;background:#282c35;border-radius:6px")
-        root.addWidget(hint)
+        self.hint.setWordWrap(True)
+        self.hint.setStyleSheet("color:#fbbf24;padding:8px;background:#282c35;border-radius:6px")
+        root.addWidget(self.hint)
 
-        form = QFormLayout()
-        self.id_col = QComboBox()
-        self.time_col = QComboBox()
-        self.x_col = QComboBox()
-        self.y_col = QComboBox()
-        self.z_col = QComboBox()
+        mapping_box = QGroupBox("Поля исходного набора")
+        mapping_layout = QHBoxLayout(mapping_box)
+        self.field_tree = QTreeWidget()
+        self.field_tree.setHeaderLabels(["Поле", "Тип", "Смысл"])
+        self.field_tree.setMinimumWidth(420)
+        self.field_tree.setAlternatingRowColors(True)
+        self.field_tree.setUniformRowHeights(True)
+        self.field_tree.itemSelectionChanged.connect(self._update_assignment_action)
+        self.field_tree.itemDoubleClicked.connect(self._assign_detected_role)
+        mapping_layout.addWidget(self.field_tree, 3)
+
+        mapping_side = QVBoxLayout()
+        self.assignment_button = QPushButton("Назначить роль выбранному полю…")
+        self.assignment_button.clicked.connect(self._show_assignment_menu)
+        self.assignment_button.setEnabled(False)
+        mapping_side.addWidget(self.assignment_button)
+        self.role_values = {}
+        role_grid = QGridLayout()
+        for row, (role, title) in enumerate(self.ROLE_LABELS.items()):
+            role_grid.addWidget(QLabel(title), row, 0)
+            value = QLabel("не назначено")
+            value.setWordWrap(True)
+            value.setStyleSheet("color:#93c5fd")
+            self.role_values[role] = value
+            role_grid.addWidget(value, row, 1)
+        mapping_side.addLayout(role_grid)
+        mapping_side.addStretch(1)
+        help_label = QLabel(
+            "Поля сгруппированы по назначению. Двойной щелчок назначает распознанную роль; "
+            "либо выберите роль через кнопку. Неподходящие поля недоступны."
+        )
+        help_label.setWordWrap(True)
+        help_label.setStyleSheet("color:#94a3b8")
+        mapping_side.addWidget(help_label)
+        mapping_layout.addLayout(mapping_side, 2)
+        root.addWidget(mapping_box, 2)
+
+        settings_box = QGroupBox("Единицы и направления")
+        settings_layout = QFormLayout(settings_box)
         self.length_unit = QComboBox()
-        self.length_unit.addItem("Выберите единицы…", None)
+        self.length_unit.addItem("Выберите единицы длины…", None)
         self.length_unit.addItem("m", 1.0)
         self.length_unit.addItem("mm", 1e-3)
         self.length_unit.addItem("cm", 1e-2)
         self.time_unit = QComboBox()
-        self.time_unit.addItem("Выберите единицы…", None)
+        self.time_unit.addItem("Выберите единицы времени…", None)
         self.time_unit.addItem("s", 1.0)
         self.time_unit.addItem("ms", 1e-3)
         self.time_unit.addItem("min", 60.0)
-        self.transport_axis = [_spin for _spin in (_make_axis_spin(1.0), _make_axis_spin(), _make_axis_spin())]
+        self.transport_axis = [
+            _spin for _spin in (_make_axis_spin(1.0), _make_axis_spin(), _make_axis_spin())
+        ]
         self.lateral_axis = [_make_axis_spin(), _make_axis_spin(1.0), _make_axis_spin()]
-        transport_row = QHBoxLayout()
-        lateral_row = QHBoxLayout()
+        transport_row, lateral_row = QHBoxLayout(), QHBoxLayout()
         for label, widget in zip("XYZ", self.transport_axis):
             transport_row.addWidget(QLabel(label))
             transport_row.addWidget(widget)
         for label, widget in zip("XYZ", self.lateral_axis):
             lateral_row.addWidget(QLabel(label))
             lateral_row.addWidget(widget)
-        form.addRow("Направление транспортирования u", transport_row)
-        form.addRow("Поперечное направление v", lateral_row)
-        form.addRow("ID частицы", self.id_col)
-        form.addRow("Время", self.time_col)
-        form.addRow("Координата X", self.x_col)
-        form.addRow("Координата Y", self.y_col)
-        form.addRow("Координата Z", self.z_col)
-        form.addRow("Единица координат", self.length_unit)
-        form.addRow("Единица времени", self.time_unit)
-        form.addRow("Частица для отображения траектории", self.particle_select)
-        self.particle_select.currentTextChanged.connect(self._plot_selected_particle)
-        root.addLayout(form)
+        settings_layout.addRow("Единица координат", self.length_unit)
+        settings_layout.addRow("Единица времени", self.time_unit)
+        settings_layout.addRow("Ось транспортирования u", transport_row)
+        settings_layout.addRow("Поперечная ось v", lateral_row)
+        self.particle_id_input = QLineEdit()
+        self.particle_id_input.setPlaceholderText("Введите particle_id для траектории")
+        self.particle_id_input.returnPressed.connect(self._plot_selected_particle)
+        plot_button = QPushButton("Показать")
+        plot_button.clicked.connect(self._plot_selected_particle)
+        particle_row = QHBoxLayout()
+        particle_row.addWidget(self.particle_id_input, 1)
+        particle_row.addWidget(plot_button)
+        settings_layout.addRow("Частица", particle_row)
+        root.addWidget(settings_box)
 
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Рассчитать кинематику")
         self.calculate_button.clicked.connect(self.calculate)
-        self.export_button = QPushButton("Экспорт результатов…")
+        self.export_button = QPushButton("Экспорт расчёта…")
         self.export_button.clicked.connect(self.export_results)
         self.export_button.setEnabled(False)
         actions.addWidget(self.calculate_button)
@@ -125,7 +171,7 @@ class ParticleAnalysisPage(QWidget):
         actions.addStretch()
         root.addLayout(actions)
 
-        self.metrics_label = QLabel("Загрузите набор данных с координатами частиц.")
+        self.metrics_label = QLabel("Загрузите временные снимки частиц.")
         self.metrics_label.setWordWrap(True)
         self.metrics_label.setStyleSheet("font-size:12pt;padding:10px;background:#19283c;border-radius:6px")
         root.addWidget(self.metrics_label)
@@ -134,137 +180,208 @@ class ParticleAnalysisPage(QWidget):
         self.path_plot = pg.PlotWidget()
         self.path_plot.setBackground("#172438")
         self.path_plot.showGrid(x=True, y=True, alpha=0.25)
-        self.path_plot.setLabel("bottom", "X, m")
-        self.path_plot.setLabel("left", "Y, m")
-        self.path_plot.setTitle("Проекция траектории выбранной частицы на XY")
+        self.path_plot.setLabel("bottom", "Координата X, м")
+        self.path_plot.setLabel("left", "Координата Y, м")
+        self.path_plot.setTitle("Траектория выбранной частицы")
         splitter.addWidget(self.path_plot)
         table_splitter = QSplitter(Qt.Horizontal)
-        self.table = QTableWidget()
-        self.summary_table = QTableWidget()
+        self.table, self.summary_table = QTableWidget(), QTableWidget()
         table_splitter.addWidget(self.table)
         table_splitter.addWidget(self.summary_table)
         table_splitter.setSizes([650, 400])
         splitter.addWidget(table_splitter)
         splitter.setSizes([350, 300])
-        root.addWidget(splitter, 1)
+        root.addWidget(splitter, 3)
 
-    def set_dataset(self, frame: pd.DataFrame | None) -> None:
-        self.dataset = frame
-        self.derived = None
-        self.summary = None
-        self.particle_select.clear()
+    def _selected_field(self):
+        selected = self.field_tree.selectedItems()
+        return selected[0].data(0, Qt.UserRole) if selected else None
+
+    def _can_assign(self, role, name):
+        if self.dataset is None or name not in self.dataset.columns:
+            return False
+        series = self.dataset[name]
+        if role == "id":
+            return is_particle_id_candidate(name, series)
+        if role == "time":
+            return is_physical_time_candidate(name) and pd.api.types.is_numeric_dtype(series.dtype)
+        return role in {"x", "y", "z"} and pd.api.types.is_numeric_dtype(series.dtype)
+
+    def _show_assignment_menu(self):
+        name = self._selected_field()
+        if name is None:
+            return
+        menu = QMenu(self)
+        for role, title in self.ROLE_LABELS.items():
+            action = menu.addAction(title)
+            action.setEnabled(self._can_assign(role, name))
+            action.triggered.connect(
+                lambda _checked=False, selected_role=role, selected_name=name:
+                    self._assign_field(selected_role, selected_name)
+            )
+        menu.exec(self.assignment_button.mapToGlobal(
+            self.assignment_button.rect().bottomLeft()
+        ))
+
+    def _assign_detected_role(self, item, _column):
+        name = item.data(0, Qt.UserRole)
+        if not name or self.dataset is None:
+            return
+        role = (
+            "id" if is_particle_id_candidate(name, self.dataset[name])
+            else "time" if is_physical_time_candidate(name)
+            else coordinate_axis(name)
+        )
+        if role and self._can_assign(role, name):
+            self._assign_field(role, name)
+
+    def _assign_field(self, role, name):
+        if not self._can_assign(role, name):
+            QMessageBox.information(
+                self, "Несовместимое поле",
+                f"Поле «{name}» не подходит для роли «{self.ROLE_LABELS[role]}».",
+            )
+            return
+        self.field_roles[role] = name
+        self._refresh_role_labels()
+        self.derived = self.summary = None
         self.export_button.setEnabled(False)
-        self.id_col.blockSignals(True)
-        self.id_col.clear()
-        if frame is not None:
-            self.id_col.addItems([str(c) for c in frame.columns])
-        self.id_col.blockSignals(False)
-        numeric_names = [] if frame is None else [
-            str(c) for c in frame.select_dtypes(include="number").columns
-        ]
-        for combo in (self.time_col, self.x_col, self.y_col, self.z_col):
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItems(numeric_names)
-            combo.blockSignals(False)
+        self._validate_current_id()
+
+    def _validate_current_id(self):
+        id_name = self.field_roles.get("id")
+        time_name = self.field_roles.get("time")
+        if self.dataset is None or not id_name or not time_name:
+            self.id_is_valid = False
+            self.hint.setText("Назначьте устойчивый ID и физическое время.")
+            return
+        self.id_is_valid, reason = validate_particle_id_field(self.dataset, id_name, time_name)
+        self.hint.setText(reason)
+
+    def _update_assignment_action(self):
+        self.assignment_button.setEnabled(self._selected_field() is not None)
+
+    def _refresh_role_labels(self):
+        for role, label in self.role_values.items():
+            label.setText(self.field_roles.get(role) or "не назначено")
+
+    def _populate_field_tree(self):
+        self.field_tree.clear()
+        if self.dataset is None:
+            return
+        for group, fields in group_fields(self.dataset).items():
+            category = QTreeWidgetItem([group, "", ""])
+            category.setFlags(category.flags() & ~Qt.ItemIsSelectable)
+            self.field_tree.addTopLevelItem(category)
+            for name, dtype, description in fields:
+                item = QTreeWidgetItem([name, dtype, description])
+                item.setData(0, Qt.UserRole, name)
+                item.setToolTip(0, description)
+                category.addChild(item)
+            category.setExpanded(group in {"Идентификаторы", "Время", "Координаты"})
+        self.field_tree.resizeColumnToContents(0)
+        self.field_tree.resizeColumnToContents(1)
+
+    def set_dataset(self, frame):
+        self.dataset = frame
+        self.derived = self.summary = None
+        self.field_roles = {key: None for key in self.ROLE_LABELS}
+        self.id_is_valid = False
+        self.particle_id_input.clear()
+        self.export_button.setEnabled(False)
+        self._populate_field_tree()
         if frame is None:
-            self.metrics_label.setText("Нет активного набора данных.")
+            self.metrics_label.setText("Нет активного набора частиц.")
+            self.hint.setText("Импортируйте временные снимки частиц с координатами.")
             self.table.clear()
             self.summary_table.clear()
             self.path_plot.clear()
+            self._refresh_role_labels()
             return
-        _set_preferred(self.id_col, ("particle_id", "particle id", "id"))
-        _set_preferred(self.time_col, ("time_s", "time", "time (s)", "simulation time", "time_step", "timestep", "time step", "t"))
-        _set_preferred(self.x_col, ("x", "coordinate : x", "coordinate_x"))
-        _set_preferred(self.y_col, ("y", "coordinate : y", "coordinate_y"))
-        _set_preferred(self.z_col, ("z", "coordinate : z", "coordinate_z"))
+        for role in self.ROLE_LABELS:
+            preferred = preferred_particle_field(frame, role)
+            if preferred:
+                self.field_roles[role] = preferred
+        self._refresh_role_labels()
+        self._validate_current_id()
         self.metrics_label.setText(
-            f"Набор: {len(frame):,} строк, {len(frame.columns)} столбцов. "
-            "Проверьте соответствие колонок и единиц."
+            f"Записей: {len(frame):,}; полей: {len(frame.columns):,}. "
+            f"ID для траекторий: {'проверен' if self.id_is_valid else 'не подтверждён'}."
         )
         self.table.clear()
+        self.summary_table.clear()
 
-    def calculate(self) -> None:
+    def calculate(self):
         if self.dataset is None:
-            QMessageBox.information(self, "Нет данных", "Сначала импортируйте таблицу или папку Rocky.")
+            QMessageBox.information(self, "Нет данных", "Сначала откройте экспорт Rocky.")
+            return
+        required = ("id", "time", "x", "y", "z")
+        missing = [self.ROLE_LABELS[role] for role in required if not self.field_roles.get(role)]
+        if missing:
+            QMessageBox.information(self, "Не назначены поля", "Назначьте:\n" + "\n".join(missing))
+            return
+        self._validate_current_id()
+        if not self.id_is_valid:
+            QMessageBox.warning(self, "Невозможно построить траектории", self.hint.text())
             return
         try:
-            length_factor = self.length_unit.currentData()
-            time_factor = self.time_unit.currentData()
+            length_factor, time_factor = self.length_unit.currentData(), self.time_unit.currentData()
             if length_factor is None or time_factor is None:
-                raise ValueError(
-                    "Укажите единицы координат и времени по настройкам исходной модели. "
-                    "Программа не определяет их автоматически по названию столбцов."
-                )
+                raise ValueError("Укажите подтверждённые единицы длины и времени.")
+            id_name, time_name = self.field_roles["id"], self.field_roles["time"]
+            x_name, y_name, z_name = self.field_roles["x"], self.field_roles["y"], self.field_roles["z"]
             self.derived = derive_particle_kinematics(
-                self.dataset,
-                self.id_col.currentText(),
-                self.time_col.currentText(),
-                self.x_col.currentText(),
-                self.y_col.currentText(),
-                self.z_col.currentText(),
-                length_unit_to_m=float(length_factor),
-                time_unit_to_s=float(time_factor),
+                self.dataset, id_name, time_name, x_name, y_name, z_name,
+                length_unit_to_m=float(length_factor), time_unit_to_s=float(time_factor),
             )
             self.summary = summarize_trajectories(
-                self.derived,
-                self.id_col.currentText(),
-                time_col=self.time_col.currentText(),
-                x_col=self.x_col.currentText(),
-                y_col=self.y_col.currentText(),
-                z_col=self.z_col.currentText(),
-                length_unit_to_m=float(length_factor),
-                time_unit_to_s=float(time_factor),
+                self.derived, id_name, time_col=time_name, x_col=x_name,
+                y_col=y_name, z_col=z_name,
+                length_unit_to_m=float(length_factor), time_unit_to_s=float(time_factor),
             )
             metrics = directional_transport_metrics(
                 self.derived,
                 transport_axis=[widget.value() for widget in self.transport_axis],
                 lateral_axis=[widget.value() for widget in self.lateral_axis],
             )
-            valid_ids = int(self.derived[self.id_col.currentText()].nunique())
             self.metrics_label.setText(
-                f"Частиц с данными: {valid_ids:,}    "
-                f"Валидных интервалов скорости: {metrics['samples']:,}\n"
-                f"Средняя проекция на u: {metrics['mean_transport_velocity_m_s']:.6g} м/с    "
-                f"Средняя проекция на v: {metrics['mean_lateral_velocity_m_s']:.6g} м/с    "
-                f"Средний модуль скорости: {metrics['mean_speed_m_s']:.6g} м/с    "
-                f"RMS скорости: {metrics['rms_speed_m_s']:.6g} м/с\n"
-                f"Доля движения в направлении +X: {metrics['forward_fraction_pct']:.2f}%    "
-                f"в направлении −X: {metrics['backward_fraction_pct']:.2f}%"
+                f"Частиц с данными: {self.derived[id_name].nunique():,}; "
+                f"интервалов скорости: {metrics['samples']:,}\n"
+                f"Средняя скорость вдоль u: {metrics['mean_transport_velocity_m_s']:.6g} м/с; "
+                f"поперёк v: {metrics['mean_lateral_velocity_m_s']:.6g} м/с; "
+                f"модуль: {metrics['mean_speed_m_s']:.6g} м/с; RMS: {metrics['rms_speed_m_s']:.6g} м/с"
             )
             _fill_table(self.table, self.derived)
             _fill_table(self.summary_table, self.summary)
-            ids = self.derived[self.id_col.currentText()].dropna().drop_duplicates().tolist()
-            self.particle_select.blockSignals(True)
-            self.particle_select.clear()
-            self.particle_select.addItems([str(value) for value in ids[:10000]])
-            self.particle_select.blockSignals(False)
             self.export_button.setEnabled(True)
             self._plot_selected_particle()
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка анализа частиц", str(exc))
 
-    def _plot_selected_particle(self) -> None:
+    def _plot_selected_particle(self):
         if self.derived is None or self.derived.empty:
             return
-        id_name = self.id_col.currentText()
-        selected_id = self.particle_select.currentText()
-        if not selected_id:
+        id_name, x_name, y_name = (
+            self.field_roles.get("id"), self.field_roles.get("x"), self.field_roles.get("y")
+        )
+        selected_id = self.particle_id_input.text().strip()
+        if not id_name or not x_name or not y_name or not selected_id:
             return
-        values = self.derived[id_name]
-        group = self.derived[values.astype(str) == selected_id]
-        first_id = selected_id
+        values = self.derived[id_name].astype("string").str.strip()
+        group = self.derived[values == selected_id]
+        if group.empty:
+            QMessageBox.information(self, "Частица не найдена", f"ID «{selected_id}» отсутствует.")
+            return
+        factor = float(self.length_unit.currentData())
         self.path_plot.clear()
         self.path_plot.plot(
-            pd.to_numeric(group[self.x_col.currentText()], errors="coerce").to_numpy(dtype=float) * float(self.length_unit.currentData()),
-            pd.to_numeric(group[self.y_col.currentText()], errors="coerce").to_numpy(dtype=float) * float(self.length_unit.currentData()),
-            pen=pg.mkPen("#60a5fa", width=2),
-            symbol="o",
-            symbolSize=4,
+            pd.to_numeric(group[x_name], errors="coerce").to_numpy(dtype=float) * factor,
+            pd.to_numeric(group[y_name], errors="coerce").to_numpy(dtype=float) * factor,
+            pen=pg.mkPen("#60a5fa", width=2), symbol="o", symbolSize=4,
         )
-        self.path_plot.setTitle(f"Траектория частицы {first_id} (XY)")
+        self.path_plot.setTitle(f"Траектория частицы {selected_id}")
 
-    def export_results(self) -> None:
+    def export_results(self):
         if self.derived is None:
             return
         path, _ = QFileDialog.getSaveFileName(

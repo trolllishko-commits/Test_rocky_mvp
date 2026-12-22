@@ -14,6 +14,7 @@ from rocky_advanced.core.io import (
     read_table,
 )
 from rocky_advanced.core.mesh_io import read_stl
+from rocky_advanced.core.run_workspace import describe_rocky_export_tables
 
 
 class ImportSignals(QObject):
@@ -54,6 +55,7 @@ class ImportWorker(QRunnable):
                     name: str(Path(root) / name)
                     for name in tables
                 }
+                exported_datasets = describe_rocky_export_tables(tables, manifest, root)
             else:
                 tables = {}
                 sources = {}
@@ -111,30 +113,30 @@ class ImportWorker(QRunnable):
                     "Не удалось импортировать ни одного набора данных."
                     + (f"\n{details}" if details else "")
                 )
-            datasets = []
-            for name, item in tables.items():
-                frame = item["frame"] if isinstance(item, dict) and "frame" in item else item
-                geometry = item.get("geometry") if isinstance(item, dict) else None
-                if self.folder_mode:
-                    datasets.append({
-                        "name": name,
-                        "frame": frame,
-                        "geometry": geometry,
-                        "source": sources.get(name, ""),
-                        "source_kind": "rocky_export",
-                        "source_path": root,
-                        "source_key": name,
-                    })
-                else:
+            if self.folder_mode:
+                datasets = exported_datasets
+            else:
+                datasets = []
+                for name, item in tables.items():
+                    frame = item["frame"] if isinstance(item, dict) and "frame" in item else item
+                    geometry = item.get("geometry") if isinstance(item, dict) else None
                     source_path = sources.get(name, "")
+                    columns = {str(column).strip().lower() for column in frame.columns}
+                    particle_like = (
+                        {"x", "y", "z"}.issubset(columns)
+                        and bool(columns.intersection({"particle_id", "particle id", "id"}))
+                        and bool(columns.intersection({"time", "time_s", "time (s)", "simulation time", "t"}))
+                    )
+                    entity = "Geometry" if geometry is not None else "Particles" if particle_like else "Study"
                     datasets.append({
-                        "name": name,
-                        "frame": frame,
-                        "geometry": geometry,
+                        "name": name, "frame": frame, "geometry": geometry,
                         "source": source_path,
                         "source_kind": "stl_mesh" if geometry is not None else "file",
-                        "source_path": source_path,
-                        "source_key": "",
+                        "source_path": source_path, "source_key": "",
+                        "run_id": f"file:{source_path}",
+                        "run_title": Path(source_path).name or name,
+                        "entity": entity,
+                        "data_kind": "particle_snapshots" if particle_like else "geometry" if geometry is not None else "table",
                     })
             self.signals.finished.emit({
                 "datasets": datasets,

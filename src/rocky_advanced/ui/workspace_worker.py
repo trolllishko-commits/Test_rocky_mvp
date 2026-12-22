@@ -150,9 +150,14 @@ class WorkspaceLoadWorker(QRunnable):
                                 f"{descriptor.get('name', key)}: dataset key '{key}' not found in {folder}"
                             )
                             continue
+                        frame = tables[key]
+                        step = descriptor.get("time_step_index")
+                        if step is not None and "_time_step_index" not in frame.columns:
+                            frame = frame.copy()
+                            frame["_time_step_index"] = int(step)
                         loaded.append({
                             **descriptor,
-                            "frame": tables[key],
+                            "frame": frame,
                             "source": str(Path(folder) / key),
                         })
                 except ImportCancelled:

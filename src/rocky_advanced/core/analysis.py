@@ -1,7 +1,7 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
-TIME_NAMES={"time","time_s","time (s)","simulation time","t","timestep","time_step","time step"}
+TIME_NAMES={"time","time_s","time (s)","simulation time","simulation_time","time_seconds","t"}
 def time_column(df): return next((c for c in df.columns if str(c).strip().lower() in TIME_NAMES),None)
 def numeric_summary(df):
  n=df.select_dtypes(include="number")
