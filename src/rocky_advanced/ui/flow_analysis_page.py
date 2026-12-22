@@ -185,10 +185,9 @@ class FlowAnalysisPage(QWidget):
                 "time_unit_to_s": float(self.time_unit.currentData()),
                 "particle_mass_kg": self.particle_mass.value(),
             }
-            mass_column = self.mass_col.currentData()
-            if mass_column is not None and mass_column != "Постоянная масса частицы":
+            if self.mass_col.currentIndex() > 0:
                 options.pop("particle_mass_kg")
-                options["mass_col"] = str(mass_column)
+                options["mass_col"] = self.mass_col.currentText()
             self.crossings_a = particle_plane_crossings(
                 *base_args, plane_point=point_a, **options
             )
