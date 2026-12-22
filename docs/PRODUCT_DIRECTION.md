@@ -41,7 +41,7 @@ The primary workflow is:
 - Plot Workspace: generic XY plots, multiple curves, derived values, plot layouts, and export.
 - Data Inspector: tabular access to the data currently selected in the pipeline/time step.
 - Properties / Information: field types, row counts, missing values, numeric ranges, units and provenance when known.
-- Time Controller: step selection and playback for transient datasets.
+- Time Controller: explicit numeric time-field selection, step navigation, and playback for transient datasets.
 - Export Presets: repeatable field/entity/time selections, time-window filtering, and batch export.
 - Multi-curve plots: compare several numeric fields against a shared X axis.
 - Run Comparison: align and compare selected datasets using explicit time/field choices.
@@ -55,7 +55,7 @@ Examples of generally useful DEM tools include particle tracking, contact statis
 ### Data integrity and performance requirements
 
 - Source datasets are immutable. Filters and derived fields are a separate pipeline layer.
-- Every displayed/computed field records whether it is source data, derived data, or unavailable; units and source entity are retained where known.
+- Every displayed/computed field records whether it is source data, derived data, or unavailable; units and source entity are retained where known. Unknown units are not inferred from column names, and conversions require explicit user input.
 - The application must never infer a stable particle ID from row order or snapshot index.
 - Contact and trajectory availability depends on what the simulation saved. The UI must explain missing prerequisites.
 - Avoid loading full transient histories into UI table widgets. Use bounded previews, column inspection, and chunked/lazy data access for large files.
