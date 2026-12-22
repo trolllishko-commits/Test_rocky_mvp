@@ -12,6 +12,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Pipeline (left):** ordered, non-destructive filters and Calculator-derived fields that can be enabled, disabled, removed, saved as a recipe, and reused.
 - **Quick command search:** common actions and workspace panels are searchable with Ctrl+K or Ctrl+Space.
 - **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
+- **Workspace sessions:** save/reopen source links, per-dataset Pipelines, active dataset, time selection, selected workspace tab, and panel layout in a portable JSON-based session file.
 - **Background import:** several files can be selected at once; CSV and Parquet are read in chunks on a worker thread with progress messages and cancellation. The final dataset is currently materialized in memory; lazy querying is a later milestone.
 - **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
 - **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, and bounded rendering.
@@ -23,7 +24,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Analysis Tools:** optional particle, contact, region/time, signal, and particle-size tools.
 - **Run Comparison:** align and compare selected time series from multiple datasets.
 
-Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view.
+Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
 
 ## Data import
 
