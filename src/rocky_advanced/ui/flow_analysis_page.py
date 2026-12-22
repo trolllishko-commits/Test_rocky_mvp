@@ -264,11 +264,14 @@ class FlowAnalysisPage(QWidget):
             mean_rtd = (
                 float(self.rtd["residence_time_s"].mean()) if len(self.rtd) else float("nan")
             )
+            direction_label = (
+                "вдоль оси" if int(self.direction.currentData()) > 0 else "против оси"
+            )
             summary = (
                 f"Пересечений A: {len(self.crossings_a):,}    "
                 f"Пересечений B: {len(self.crossings_b):,}    "
                 f"Пар для RTD: {len(self.rtd):,}\n"
-                f"Средний массовый расход (+ось): {mean_flow:.6g} кг/с    "
+                f"Средний массовый расход ({direction_label}): {mean_flow:.6g} кг/с    "
                 f"Среднее время пребывания: {mean_rtd:.6g} с"
             )
             if segregation_metrics is not None:
