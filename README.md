@@ -23,6 +23,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
 - **Time Controller (bottom):** select the time field explicitly and navigate/play back unique saved values. A conventional time column is preselected only when its name is recognized.
 - **Analysis extensions:** built-in tools and third-party Python entry points are hosted separately from the core workspace; tools can declare data prerequisites and report when a dataset is incompatible.
+- **Generic numeric distributions:** histogram any numeric field, including negative values, with optional weighting by another numeric field. Particle-size granulometry is kept as a separate DEM-specific extension.
 - **Run Comparison:** align and compare selected time series from multiple datasets.
 
 Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
@@ -36,7 +37,7 @@ Supported tabular inputs:
 - Feather
 - Rocky bridge export directory (recursive CSV import plus manifest.json)
 
-The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. It can overlay binary or ASCII STL surface geometry; because STL does not encode reliable physical units, its scale relative to particle coordinates is entered explicitly. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots with an STL surface overlay. CAD assemblies, other mesh formats, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
+Geometry inputs currently include ASCII/binary STL surface meshes, rendered as triangle surfaces and optionally overlaid on point clouds. STL physical units are not encoded and must not be inferred. The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. It can overlay binary or ASCII STL surface geometry; because STL does not encode reliable physical units, its scale relative to particle coordinates is entered explicitly. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots with an STL surface overlay. CAD assemblies, other mesh formats, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
 
 ## Pipeline filters and Calculator
 
