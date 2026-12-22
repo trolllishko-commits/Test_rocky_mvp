@@ -172,8 +172,9 @@ class FlowAnalysisPage(QWidget):
             normal[axis_index] = 1.0
             point_a = np.zeros(3, dtype=float)
             point_b = np.zeros(3, dtype=float)
-            point_a[axis_index] = self.plane_a.value()
-            point_b[axis_index] = self.plane_b.value()
+            length_factor = float(self.length_unit.currentData())
+            point_a[axis_index] = self.plane_a.value() * length_factor
+            point_b[axis_index] = self.plane_b.value() * length_factor
             coordinates = (self.x_col.currentText(), self.y_col.currentText(), self.z_col.currentText())
             base_args = (
                 self.dataset, self.id_col.currentText(), self.time_col.currentText(),
