@@ -18,7 +18,7 @@ _ALLOWED_BINARY = {
     ast.Div: lambda a, b: a / b,
     ast.FloorDiv: lambda a, b: a // b,
     ast.Mod: lambda a, b: a % b,
-    ast.Pow: _safe_power,
+    ast.Pow: lambda base, exponent: _safe_power(base, exponent),
 }
 _ALLOWED_COMPARE = {
     ast.Eq: lambda a, b: a == b,
