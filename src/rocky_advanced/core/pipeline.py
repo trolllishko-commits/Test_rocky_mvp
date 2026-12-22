@@ -59,6 +59,7 @@ _ALLOWED_FUNCTIONS = {
     "arcsin": np.arcsin,
     "arccos": np.arccos,
     "arctan": np.arctan,
+    "atan2": np.arctan2,
     "sinh": np.sinh,
     "cosh": np.cosh,
     "tanh": np.tanh,
@@ -66,6 +67,11 @@ _ALLOWED_FUNCTIONS = {
     "maximum": np.maximum,
     "hypot": np.hypot,
     "clip": np.clip,
+    "floor": np.floor,
+    "ceil": np.ceil,
+    "round": np.round,
+    "degrees": np.degrees,
+    "radians": np.radians,
     "isfinite": np.isfinite,
     "isnan": np.isnan,
 }
@@ -96,9 +102,13 @@ def _evaluate(node: ast.AST, frame: pd.DataFrame) -> Any:
             return node.value
         raise FilterExpressionError("Unsupported literal value")
     if isinstance(node, ast.Name):
-        if node.id not in frame.columns:
-            raise FilterExpressionError(f"Unknown column: {node.id}")
-        return frame[node.id]
+        if node.id in frame.columns:
+            return frame[node.id]
+        if node.id == "pi":
+            return float(np.pi)
+        if node.id == "e":
+            return float(np.e)
+        raise FilterExpressionError(f"Unknown column or constant: {node.id}")
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         values = [_evaluate(item, frame) for item in node.elts]
         if not all(np.isscalar(item) for item in values):
