@@ -34,6 +34,8 @@ class ComparisonPage(QWidget):
         self.left = QComboBox()
         self.right = QComboBox()
         self.field = QComboBox()
+        self.left.currentTextChanged.connect(lambda _name: self._refresh_fields(self.field.currentText()))
+        self.right.currentTextChanged.connect(lambda _name: self._refresh_fields(self.field.currentText()))
         form.addRow("Опорный расчёт", self.left)
         form.addRow("Сравниваемый расчёт", self.right)
         form.addRow("Сравниваемый параметр", self.field)
