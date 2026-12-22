@@ -10,6 +10,7 @@ from rocky_advanced.core.analysis import numeric_summary,size_distribution,mixin
 from rocky_advanced.core.io import read_table,load_export_folder
 from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage,VibrationAnalysisPage
 from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
+from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 
 STYLE="""
 QMainWindow,QWidget{background:#101827;color:#e5e7eb;font-family:Segoe UI;font-size:10pt}
@@ -45,6 +46,7 @@ class MainWindow(QMainWindow):
   self.particle_page=ParticleAnalysisPage();self.tabs.addTab(self.particle_page,"Движение частиц")
   self.vibration_page=VibrationAnalysisPage();self.tabs.addTab(self.vibration_page,"Вибрации и FFT")
   self.flow_page=FlowAnalysisPage();self.tabs.addTab(self.flow_page,"Потоки и RTD")
+  self.contact_page=ContactAnalysisPage();self.tabs.addTab(self.contact_page,"Контакты")
   self.report_page=QWidget();rp=QVBoxLayout(self.report_page);rp.addWidget(QLabel("Экспорт исходной таблицы и статистики доступен через меню Файл. Инженерные отчёты будут расширяться по мере добавления проверенных расчётных модулей."));rp.addStretch();self.tabs.addTab(self.report_page,"Отчёты")
   self.setCentralWidget(root);self.setStatusBar(QStatusBar())
  def _demo(self):
@@ -81,7 +83,7 @@ class MainWindow(QMainWindow):
   for i in range(len(st)):
    for j,c in enumerate(st.columns):self.stats_table.setItem(i,j,QTableWidgetItem(str(st.iloc[i,j])))
   self.stats_table.resizeColumnsToContents();self.plot_series(self.series.currentText())
-  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df)
+  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df);self.contact_page.set_dataset(df)
  def select_dataset(self,name):
   if name in self.tables and name!=self.active:self.active=name;self.refresh()
  def plot_series(self,name):
