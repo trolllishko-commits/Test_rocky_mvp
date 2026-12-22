@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 
 from rocky_advanced.core.analysis import numeric_summary, time_column
 from rocky_advanced.core.profiling import dataset_profile_summary, profile_frame
-from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
+from rocky_advanced.core.io import SUPPORTED, SUPPORTED_IMPORT, load_export_folder, read_table
 from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame, evaluate_expression
 from rocky_advanced.core.demo_data import create_demo_datasets
 from rocky_advanced.core.workspace_session import save_workspace_session, load_workspace_session
@@ -181,6 +181,7 @@ class MainWindow(QMainWindow):
         self.datasets: dict[str, pd.DataFrame] = {}
         self.dataset_sources: dict[str, str] = {}
         self.dataset_descriptors: dict[str, dict] = {}
+        self.dataset_geometries: dict[str, dict] = {}
         self.pipelines: dict[str, DataPipeline] = {}
         self.manifest: dict = {}
         self.active_dataset: str | None = None
@@ -494,11 +495,14 @@ class MainWindow(QMainWindow):
         frame: pd.DataFrame,
         source: str,
         source_info: dict | None = None,
+        geometry: dict | None = None,
     ) -> str:
         key = self._unique_name(name)
         self.datasets[key] = frame
         self.dataset_sources[key] = source
         self.pipelines[key] = DataPipeline()
+        if geometry is not None:
+            self.dataset_geometries[key] = geometry
         descriptor = dict(source_info or {})
         descriptor.setdefault("source_kind", "file")
         descriptor.setdefault("source_path", source)
@@ -514,7 +518,7 @@ class MainWindow(QMainWindow):
         return key
 
     def open_file(self) -> None:
-        extensions = " ".join(f"*{suffix}" for suffix in sorted(SUPPORTED))
+        extensions = " ".join(f"*{suffix}" for suffix in sorted(SUPPORTED_IMPORT))
         paths, _ = QFileDialog.getOpenFileNames(
             self, "Импорт данных", "", f"Поддерживаемые таблицы ({extensions})"
         )
@@ -577,6 +581,7 @@ class MainWindow(QMainWindow):
                 dataset["frame"],
                 str(dataset.get("source", "")),
                 source_info=dataset,
+                geometry=dataset.get("geometry"),
             )
             imported.append(key)
 
@@ -731,6 +736,7 @@ class MainWindow(QMainWindow):
         self.datasets.clear()
         self.dataset_sources.clear()
         self.dataset_descriptors.clear()
+        self.dataset_geometries.clear()
         self.pipelines.clear()
         self.active_dataset = None
         self.filtered_frame = None
@@ -742,6 +748,7 @@ class MainWindow(QMainWindow):
                 dataset["frame"],
                 str(dataset.get("source", "")),
                 source_info=dataset,
+                geometry=dataset.get("geometry"),
             )
             try:
                 pipeline = DataPipeline.from_dict(
@@ -1125,7 +1132,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_time_dependent_views(self) -> None:
         frame = self._current_frame()
-        self.spatial_view.set_frame(frame)
+        self.spatial_view.set_frame(
+            frame,
+            geometry=self.dataset_geometries.get(self.active_dataset or ""),
+        )
         self.inspector_model.set_frame(frame.head(5000))
         if self.time_values:
             current = self.time_values[self.current_time_index]
