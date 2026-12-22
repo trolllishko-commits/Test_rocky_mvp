@@ -27,7 +27,6 @@ def mixing_metrics(values):
 def contact_metrics(df,a,b):
  degree=pd.concat([df[a].dropna(),df[b].dropna()]).value_counts()
  return {"contacts":int(min(df[a].count(),df[b].count())),"unique_particles":int(degree.size),"mean_coordination":float(degree.mean()) if len(degree) else np.nan,"max_coordination":int(degree.max()) if len(degree) else 0}
-def compare_series(left,right,column):
  if column not in left or column not in right:raise KeyError(column)
  lx,rx=time_column(left),time_column(right)
  a=left[[lx,column]].dropna() if lx else pd.DataFrame({"x":np.arange(len(left)),column:left[column]})

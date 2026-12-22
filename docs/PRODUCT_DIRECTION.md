@@ -4,14 +4,15 @@
 
 Rocky DEM Advanced is a general-purpose exploration and post-processing environment for numerical simulation results, with an initial adapter for Ansys Rocky DEM 2025 R1 SP00. It must not be organized around a single machine, material, or engineering discipline.
 
-The primary workflow is:
+The primary workflow is deliberately centered on one physical calculation:
 
-1. Open a simulation result or an exported dataset.
-2. Inspect what entities, fields, time points, and units are actually present.
-3. Build a reusable, non-destructive processing pipeline.
-4. Explore the data spatially and temporally.
-5. Query, plot, compare, and export selected data.
-6. Apply optional analysis tools when their required input fields exist.
+1. Open one Rocky project/result export.
+2. Inspect the calculation setup, saved time points, available entities, fields, and units.
+3. Check that the exported fields are physically meaningful and correctly associated with particles, contacts, and time steps.
+4. Build a reusable, non-destructive processing pipeline for this run.
+5. Explore the particle system spatially and temporally.
+6. Query, calculate, plot, and export selected results from this run.
+7. Apply an engineering analysis only when its required source data and assumptions are satisfied.
 
 ## Evidence from users and analogous software
 
@@ -44,8 +45,8 @@ The primary workflow is:
 - Time Controller: explicit numeric time-field selection, step navigation, and playback for transient datasets.
 - Export Presets: repeatable field/entity/time selections, time-window filtering, and batch export.
 - Workspace Sessions: reopen source-linked datasets with their Pipelines, active dataset/time field, current tab, and dock layout.
-- Multi-curve plots: compare several numeric fields against a shared X axis.
-- Run Comparison: align and compare selected datasets using explicit time/field choices.
+- Multi-curve plots: display several physical quantities from the same calculation against a shared time or spatial coordinate.
+
 
 ### Optional analysis tools
 

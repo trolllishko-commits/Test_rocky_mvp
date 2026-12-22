@@ -1,6 +1,6 @@
 # Rocky DEM Advanced — Universal Simulation Post-Processing
 
-Windows desktop environment for exploring, filtering, visualizing, comparing, and post-processing simulation results. The first native data adapter targets Ansys Rocky DEM 2025 R1 SP00; the desktop analysis core is designed to work with general tabular and particle datasets.
+Windows desktop environment for exploring, filtering, visualizing, and post-processing one simulation run at a time. The first native data adapter targets Ansys Rocky DEM 2025 R1 SP00; the desktop analysis core is designed to work with general tabular and particle datasets.
 
 The application does not run DEM simulations and does not modify the source Rocky project. Rocky integration is performed by a read-only PrePost bridge that exports results to files.
 
@@ -14,7 +14,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
 - **Workspace sessions:** save/reopen source links, per-dataset Pipelines, active dataset, time selection, selected workspace tab, and panel layout in a portable JSON-based session file.
 - **Background import:** several files can be selected at once; CSV and Parquet are read in chunks on a worker thread with progress messages and cancellation. The final dataset is currently materialized in memory; lazy querying is a later milestone.
-- **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
+- **Generic plots:** display multiple numeric fields from the active run against one shared time or coordinate axis.
 - **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, bounded rendering, and semi-transparent STL equipment geometry overlay.
 - **Data profiling:** global duplicate/missing-cell rates, memory footprint and per-field summaries including data type, uniqueness, finite values, quantiles and frequent categories.
 - **Spatial selections:** reusable box, sphere, finite cylinder, and plane half-space ROIs with JSON presets and selected-row export.
@@ -25,7 +25,6 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Analysis extensions:** built-in tools and third-party Python entry points are hosted separately from the core workspace; tools can declare data prerequisites and report when a dataset is incompatible.
 - **Generic numeric distributions:** histogram any numeric field, including negative values, with optional weighting by another numeric field. Particle-size granulometry is kept as a separate DEM-specific extension.
 - **Generic time-series analysis:** time-domain statistics and one-sided FFT for any selected numeric field, with explicit time/signal labels and sampling-uniformity checks. The mechanics-focused vibration analysis remains a separate engineering extension.
-- **Run Comparison:** align and compare selected time series from multiple datasets.
 
 Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
 

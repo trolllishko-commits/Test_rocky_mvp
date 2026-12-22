@@ -44,7 +44,6 @@ from rocky_advanced.core.workspace_session import save_workspace_session, load_w
 from rocky_advanced.core.export_presets import export_with_preset
 from rocky_advanced.ui.analysis_tools_page import AnalysisToolsPage
 from rocky_advanced.ui.export_dialog import ExportDialog
-from rocky_advanced.ui.comparison_page import ComparisonPage
 from rocky_advanced.ui.data_model import DataFrameTableModel
 from rocky_advanced.ui.plot_page import PlotPage
 from rocky_advanced.ui.spatial_view import SpatialView
@@ -245,13 +244,11 @@ class MainWindow(QMainWindow):
         self.plot_page = PlotPage()
         self.overview_page = OverviewPage()
         self.analysis_page = AnalysisToolsPage()
-        self.comparison_page = ComparisonPage()
 
         self.workspace_tabs.addTab(self.spatial_view, "3D View")
         self.workspace_tabs.addTab(self.plot_page, "Графики")
         self.workspace_tabs.addTab(self.overview_page, "Обзор данных")
         self.workspace_tabs.addTab(self.analysis_page, "Инструменты анализа")
-        self.workspace_tabs.addTab(self.comparison_page, "Сравнение расчётов")
         layout.addWidget(self.workspace_tabs, 1)
 
         self.setCentralWidget(central)
@@ -432,9 +429,6 @@ class MainWindow(QMainWindow):
         action = QAction("Инструменты анализа", self)
         action.triggered.connect(lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page))
         tools_menu.addAction(action)
-        action = QAction("Сравнение расчётов", self)
-        action.triggered.connect(lambda: self.workspace_tabs.setCurrentWidget(self.comparison_page))
-        tools_menu.addAction(action)
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Основные действия", self)
@@ -462,7 +456,6 @@ class MainWindow(QMainWindow):
             "Графики": lambda: self.workspace_tabs.setCurrentWidget(self.plot_page),
             "Обзор данных": lambda: self.workspace_tabs.setCurrentWidget(self.overview_page),
             "Инструменты анализа": lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page),
-            "Сравнение расчётов": lambda: self.workspace_tabs.setCurrentWidget(self.comparison_page),
             "Проводник проекта": lambda: self.explorer_dock.setVisible(True),
             "Pipeline": lambda: (self.explorer_dock.setVisible(True), self.explorer_tabs.setCurrentIndex(1)),
             "Свойства": lambda: self.properties_dock.setVisible(True),
@@ -1044,7 +1037,6 @@ class MainWindow(QMainWindow):
         self.overview_page.set_frame(raw, self.active_dataset)
         self.plot_page.set_frame(self.filtered_frame)
         self.analysis_page.set_frame(self.filtered_frame)
-        self.comparison_page.set_datasets(self.datasets)
         self._refresh_properties(raw)
         self._refresh_timeline()
         self._refresh_time_dependent_views()
@@ -1185,7 +1177,6 @@ class MainWindow(QMainWindow):
         self.plot_page.set_frame(None)
         self.overview_page.set_frame(None)
         self.analysis_page.set_frame(None)
-        self.comparison_page.set_datasets(self.datasets)
         self.properties_model.set_frame(None)
         self.inspector_model.set_frame(None)
         self.project_tree.clear()
