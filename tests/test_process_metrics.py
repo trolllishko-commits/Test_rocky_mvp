@@ -82,3 +82,33 @@ def test_segregation_profile_handles_constant_positions():
     profile, metrics = segregation_profile(frame, "x", "d", bins=10)
     assert len(profile) == 1
     assert metrics["populated_bins"] == 1
+
+
+
+def test_segregation_index_uses_weighted_global_mean():
+    frame = pd.DataFrame({
+        "position": [0.0, 0.1, 0.9, 1.0],
+        "diameter": [1.0, 1.0, 3.0, 3.0],
+        "mass": [100.0, 100.0, 1.0, 1.0],
+    })
+    profile, metrics = segregation_profile(
+        frame, "position", "diameter", bins=2, weights_col="mass"
+    )
+    expected_global = (1.0 * 200.0 + 3.0 * 2.0) / 202.0
+    assert metrics["global_mean_diameter"] == pytest.approx(expected_global)
+    assert metrics["segregation_index_pct"] == pytest.approx(
+        profile["mean_diameter"].std(ddof=0) / expected_global * 100.0
+    )
+
+
+def test_segregation_index_is_nan_when_all_weights_are_zero():
+    frame = pd.DataFrame({
+        "position": [0.0, 1.0],
+        "diameter": [1.0, 2.0],
+        "mass": [0.0, 0.0],
+    })
+    _, metrics = segregation_profile(
+        frame, "position", "diameter", bins=2, weights_col="mass"
+    )
+    assert np.isnan(metrics["global_mean_diameter"])
+    assert np.isnan(metrics["segregation_index_pct"])
