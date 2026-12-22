@@ -18,7 +18,7 @@ _ALLOWED_BINARY = {
     ast.Div: lambda a, b: a / b,
     ast.FloorDiv: lambda a, b: a // b,
     ast.Mod: lambda a, b: a % b,
-    ast.Pow: lambda a, b: a ** b,
+    ast.Pow: _safe_power,
 }
 _ALLOWED_COMPARE = {
     ast.Eq: lambda a, b: a == b,
@@ -28,6 +28,25 @@ _ALLOWED_COMPARE = {
     ast.Gt: lambda a, b: a > b,
     ast.GtE: lambda a, b: a >= b,
 }
+
+
+def _numeric_operand(value: Any) -> bool:
+    if isinstance(value, pd.Series):
+        return pd.api.types.is_numeric_dtype(value.dtype) and not pd.api.types.is_bool_dtype(value.dtype)
+    if np.isscalar(value):
+        return isinstance(value, (int, float, np.number)) and not isinstance(value, (bool, np.bool_))
+    return isinstance(value, np.ndarray) and np.issubdtype(value.dtype, np.number)
+
+
+def _safe_power(base: Any, exponent: Any) -> Any:
+    if not _numeric_operand(base) or not _numeric_operand(exponent):
+        raise FilterExpressionError("Power operation requires numeric operands")
+    exponent_values = np.asarray(exponent, dtype=float)
+    if not np.isfinite(exponent_values).all() or np.any(np.abs(exponent_values) > 16):
+        raise FilterExpressionError("Power exponent must be finite and within ±16")
+    return base ** exponent
+
+
 _ALLOWED_FUNCTIONS = {
     "abs": np.abs,
     "sqrt": np.sqrt,
@@ -99,6 +118,8 @@ def _evaluate(node: ast.AST, frame: pd.DataFrame) -> Any:
         if function is None:
             raise FilterExpressionError(f"Function is not allowed: {node.func.id}")
         arguments = [_evaluate(argument, frame) for argument in node.args]
+        if not all(_numeric_operand(argument) for argument in arguments):
+            raise FilterExpressionError(f"{node.func.id}() requires numeric arguments")
         try:
             return function(*arguments)
         except Exception as exc:
@@ -109,7 +130,11 @@ def _evaluate(node: ast.AST, frame: pd.DataFrame) -> Any:
         operation = _ALLOWED_BINARY.get(type(node.op))
         if operation is None:
             raise FilterExpressionError("Unsupported arithmetic operation")
-        return operation(_evaluate(node.left, frame), _evaluate(node.right, frame))
+        left = _evaluate(node.left, frame)
+        right = _evaluate(node.right, frame)
+        if not _numeric_operand(left) or not _numeric_operand(right):
+            raise FilterExpressionError("Arithmetic operations require numeric operands")
+        return operation(left, right)
     if isinstance(node, ast.UnaryOp):
         value = _evaluate(node.operand, frame)
         if isinstance(node.op, ast.Not):
@@ -157,8 +182,12 @@ def evaluate_expression(frame: pd.DataFrame, expression: str) -> pd.Series:
     """
     if not expression or not expression.strip():
         raise FilterExpressionError("Expression cannot be empty")
+    if len(expression) > 2000:
+        raise FilterExpressionError("Expression is too long (maximum 2,000 characters)")
     try:
         tree = ast.parse(expression, mode="eval")
+        if sum(1 for _ in ast.walk(tree)) > 200:
+            raise FilterExpressionError("Expression is too complex (maximum 200 syntax nodes)")
         value = _evaluate(tree, frame)
         if isinstance(value, pd.Series):
             if not value.index.equals(frame.index):
@@ -190,8 +219,12 @@ def filter_frame(frame: pd.DataFrame, expression: str) -> pd.DataFrame:
     """
     if not expression or not expression.strip():
         return frame.copy()
+    if len(expression) > 2000:
+        raise FilterExpressionError("Expression is too long (maximum 2,000 characters)")
     try:
         tree = ast.parse(expression, mode="eval")
+        if sum(1 for _ in ast.walk(tree)) > 200:
+            raise FilterExpressionError("Expression is too complex (maximum 200 syntax nodes)")
         mask = _as_mask(_evaluate(tree, frame), frame.index)
         return frame.loc[mask].copy()
     except FilterExpressionError:
