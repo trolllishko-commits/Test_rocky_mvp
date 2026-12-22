@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer, QThreadPool
+from PySide6.QtCore import Qt, QTimer, QThreadPool, QByteArray
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,6 +38,8 @@ from PySide6.QtWidgets import (
 from rocky_advanced.core.analysis import numeric_summary, time_column
 from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
 from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame, evaluate_expression
+from rocky_advanced.core.demo_data import create_demo_datasets
+from rocky_advanced.core.workspace_session import save_workspace_session, load_workspace_session
 from rocky_advanced.core.export_presets import export_with_preset
 from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
 from rocky_advanced.ui.export_dialog import ExportDialog
@@ -50,6 +52,7 @@ from rocky_advanced.ui.plot_page import PlotPage
 from rocky_advanced.ui.spatial_view import SpatialView
 from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
 from rocky_advanced.ui.import_worker import ImportWorker
+from rocky_advanced.ui.workspace_worker import WorkspaceLoadWorker
 
 
 STYLE = """
@@ -201,6 +204,7 @@ class MainWindow(QMainWindow):
 
         self.datasets: dict[str, pd.DataFrame] = {}
         self.dataset_sources: dict[str, str] = {}
+        self.dataset_descriptors: dict[str, dict] = {}
         self.pipelines: dict[str, DataPipeline] = {}
         self.manifest: dict = {}
         self.active_dataset: str | None = None
@@ -210,6 +214,9 @@ class MainWindow(QMainWindow):
         self.current_time_index = 0
         self.import_worker: ImportWorker | None = None
         self.import_dialog: QProgressDialog | None = None
+        self.workspace_worker: WorkspaceLoadWorker | None = None
+        self.workspace_dialog: QProgressDialog | None = None
+        self.pending_workspace_session: dict | None = None
 
         self._create_actions()
         self._build_workspace()
@@ -229,6 +236,12 @@ class MainWindow(QMainWindow):
         self.action_open_file.triggered.connect(self.open_file)
         self.action_open_folder = QAction("Импорт папки Rocky…", self)
         self.action_open_folder.triggered.connect(self.open_folder)
+        self.action_open_workspace = QAction("Открыть рабочий сеанс…", self)
+        self.action_open_workspace.setShortcut(QKeySequence("Ctrl+O"))
+        self.action_open_workspace.triggered.connect(self.open_workspace)
+        self.action_save_workspace = QAction("Сохранить рабочий сеанс…", self)
+        self.action_save_workspace.setShortcut(QKeySequence("Ctrl+Shift+S"))
+        self.action_save_workspace.triggered.connect(self.save_workspace)
         self.action_export = QAction("Экспорт выбранных данных…", self)
         self.action_export.triggered.connect(self.export_filtered_data)
         self.action_save_recipe = QAction("Сохранить Pipeline как шаблон…", self)
@@ -413,6 +426,9 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("Файл")
+        file_menu.addAction(self.action_open_workspace)
+        file_menu.addAction(self.action_save_workspace)
+        file_menu.addSeparator()
         file_menu.addAction(self.action_open_file)
         file_menu.addAction(self.action_open_folder)
         file_menu.addSeparator()
@@ -446,6 +462,9 @@ class MainWindow(QMainWindow):
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Основные действия", self)
         toolbar.setMovable(False)
+        toolbar.addAction(self.action_open_workspace)
+        toolbar.addAction(self.action_save_workspace)
+        toolbar.addSeparator()
         toolbar.addAction(self.action_open_file)
         toolbar.addAction(self.action_open_folder)
         toolbar.addSeparator()
@@ -491,11 +510,27 @@ class MainWindow(QMainWindow):
             counter += 1
         return candidate
 
-    def _add_dataset(self, name: str, frame: pd.DataFrame, source: str) -> str:
+    def _add_dataset(
+        self,
+        name: str,
+        frame: pd.DataFrame,
+        source: str,
+        source_info: dict | None = None,
+    ) -> str:
         key = self._unique_name(name)
         self.datasets[key] = frame
         self.dataset_sources[key] = source
         self.pipelines[key] = DataPipeline()
+        descriptor = dict(source_info or {})
+        descriptor.setdefault("source_kind", "file")
+        descriptor.setdefault("source_path", source)
+        descriptor.setdefault("source_key", "")
+        self.dataset_descriptors[key] = {
+            "source_kind": descriptor["source_kind"],
+            "source_path": str(descriptor.get("source_path", "") or ""),
+            "source_key": str(descriptor.get("source_key", "") or ""),
+            "source": str(source or ""),
+        }
         if self.active_dataset is None:
             self.active_dataset = key
         return key
@@ -514,10 +549,10 @@ class MainWindow(QMainWindow):
             self._start_import([path], folder_mode=True)
 
     def _start_import(self, paths: list[str], *, folder_mode: bool) -> None:
-        if self.import_worker is not None:
+        if self.import_worker is not None or self.workspace_worker is not None:
             QMessageBox.information(
                 self, "Импорт уже выполняется",
-                "Дождитесь завершения текущей загрузки или отмените её.",
+                "Дождитесь завершения текущей операции или отмените её.",
             )
             return
         worker = ImportWorker(paths=paths, folder_mode=folder_mode)
@@ -563,6 +598,7 @@ class MainWindow(QMainWindow):
                 str(dataset["name"]),
                 dataset["frame"],
                 str(dataset.get("source", "")),
+                source_info=dataset,
             )
             imported.append(key)
 
@@ -590,6 +626,202 @@ class MainWindow(QMainWindow):
     def _import_cancelled(self) -> None:
         self._finish_import_ui()
         self.statusBar().showMessage("Импорт отменён. Уже загруженные наборы проекта не изменены.")
+
+    # ------------------------------------------------------------------
+    # Workspace sessions
+    # ------------------------------------------------------------------
+    def save_workspace(self) -> None:
+        if not self.datasets:
+            QMessageBox.information(self, "Нет данных", "Сеанс не содержит наборов данных.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить рабочий сеанс",
+            "analysis_workspace.rws",
+            "Рабочий сеанс Rocky DEM Advanced (*.rws *.json);;JSON (*.json)",
+        )
+        if not path:
+            return
+        try:
+            descriptors = []
+            for name in self.datasets:
+                descriptor = dict(self.dataset_descriptors.get(name, {}))
+                if not descriptor.get("source_kind"):
+                    raise ValueError(f"Неизвестен источник набора данных: {name}")
+                descriptors.append({
+                    "name": name,
+                    **descriptor,
+                    "pipeline": self.pipelines.get(name, DataPipeline()).to_dict(),
+                })
+            session = {
+                "application": "Rocky DEM Advanced",
+                "schema_version": 1,
+                "datasets": descriptors,
+                "active_dataset": self.active_dataset,
+                "active_time_field": self.current_time_column,
+                "time_index": self.current_time_index,
+                "workspace_tab": self.workspace_tabs.currentIndex(),
+                "geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                "window_state": bytes(self.saveState().toBase64()).decode("ascii"),
+            }
+            saved = save_workspace_session(session, path)
+            self.statusBar().showMessage(f"Рабочий сеанс сохранён: {saved}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка сохранения сеанса", str(exc))
+
+    def open_workspace(self) -> None:
+        if self.import_worker is not None or self.workspace_worker is not None:
+            QMessageBox.information(
+                self, "Операция уже выполняется",
+                "Дождитесь завершения импорта или восстановления рабочего сеанса.",
+            )
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Открыть рабочий сеанс",
+            "",
+            "Рабочий сеанс Rocky DEM Advanced (*.rws *.json);;JSON (*.json)",
+        )
+        if not path:
+            return
+        try:
+            session = load_workspace_session(path)
+            for descriptor in session["datasets"]:
+                pipeline = DataPipeline.from_dict(descriptor.get("pipeline", {"steps": []}))
+                # Check that every expression is valid before starting a potentially
+                # expensive reload of the source files.
+                pipeline
+        except Exception as exc:
+            QMessageBox.critical(self, "Некорректный рабочий сеанс", str(exc))
+            return
+
+        worker = WorkspaceLoadWorker(datasets=session["datasets"])
+        dialog = QProgressDialog("Подготовка восстановления…", "Отмена", 0, 0, self)
+        dialog.setWindowTitle("Открытие рабочего сеанса")
+        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setMinimumDuration(350)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.canceled.connect(worker.cancel)
+        worker.signals.progress.connect(dialog.setLabelText)
+        worker.signals.finished.connect(self._workspace_restore_finished)
+        worker.signals.failed.connect(self._workspace_restore_failed)
+        worker.signals.cancelled.connect(self._workspace_restore_cancelled)
+
+        self.workspace_worker = worker
+        self.workspace_dialog = dialog
+        self.pending_workspace_session = session
+        self.action_open_file.setEnabled(False)
+        self.action_open_folder.setEnabled(False)
+        self.action_open_workspace.setEnabled(False)
+        self.action_save_workspace.setEnabled(False)
+        self.statusBar().showMessage("Восстановление рабочего сеанса…")
+        dialog.show()
+        QThreadPool.globalInstance().start(worker)
+
+    def _finish_workspace_restore_ui(self) -> None:
+        if self.workspace_dialog is not None:
+            self.workspace_dialog.close()
+            self.workspace_dialog.deleteLater()
+        self.workspace_dialog = None
+        self.workspace_worker = None
+        self.action_open_file.setEnabled(True)
+        self.action_open_folder.setEnabled(True)
+        self.action_open_workspace.setEnabled(True)
+        self.action_save_workspace.setEnabled(True)
+
+    def _workspace_restore_finished(self, payload: dict) -> None:
+        self._finish_workspace_restore_ui()
+        session = self.pending_workspace_session or {}
+        self.pending_workspace_session = None
+
+        # Replace the current project only after at least one source was loaded.
+        self.datasets.clear()
+        self.dataset_sources.clear()
+        self.dataset_descriptors.clear()
+        self.pipelines.clear()
+        self.active_dataset = None
+        self.filtered_frame = None
+
+        warnings = list(payload.get("warnings", []))
+        for dataset in payload.get("datasets", []):
+            name = self._add_dataset(
+                str(dataset["name"]),
+                dataset["frame"],
+                str(dataset.get("source", "")),
+                source_info=dataset,
+            )
+            try:
+                pipeline = DataPipeline.from_dict(
+                    dataset.get("pipeline", {"steps": []})
+                )
+                pipeline.apply(self.datasets[name])
+                self.pipelines[name] = pipeline
+            except Exception as exc:
+                warnings.append(
+                    f"{name}: Pipeline не восстановлен и сброшен: {exc}"
+                )
+
+        self.manifest = {
+            "warnings": warnings,
+            "restored_manifests": payload.get("manifests", []),
+        }
+        self.active_dataset = (
+            session.get("active_dataset")
+            if session.get("active_dataset") in self.datasets
+            else next(iter(self.datasets), None)
+        )
+        self.current_time_index = 0
+        self._refresh_project_tree()
+        if self.active_dataset is not None:
+            self._activate_dataset(self.active_dataset)
+
+        active_time = session.get("active_time_field")
+        if active_time and self.time_field.findText(active_time) >= 0:
+            self.time_field.setCurrentText(active_time)
+            self._timeline_field_changed(active_time)
+            self.time_slider.setValue(
+                min(int(session.get("time_index", 0)), self.time_slider.maximum())
+            )
+
+        tab_index = min(
+            int(session.get("workspace_tab", 0)),
+            max(0, self.workspace_tabs.count() - 1),
+        )
+        self.workspace_tabs.setCurrentIndex(tab_index)
+        try:
+            if session.get("geometry"):
+                self.restoreGeometry(
+                    QByteArray.fromBase64(session["geometry"].encode("ascii"))
+                )
+            if session.get("window_state"):
+                self.restoreState(
+                    QByteArray.fromBase64(session["window_state"].encode("ascii"))
+                )
+        except Exception as exc:
+            warnings.append(f"Не удалось полностью восстановить расположение панелей: {exc}")
+
+        if warnings:
+            preview = "\n".join(str(item) for item in warnings[:15])
+            QMessageBox.warning(
+                self,
+                "Рабочий сеанс открыт с предупреждениями",
+                preview + (f"\n… и ещё {len(warnings) - 15}" if len(warnings) > 15 else ""),
+            )
+        self.statusBar().showMessage(
+            f"Сеанс восстановлен. Загружено наборов: {len(self.datasets)}."
+        )
+
+    def _workspace_restore_failed(self, message: str) -> None:
+        self._finish_workspace_restore_ui()
+        self.pending_workspace_session = None
+        QMessageBox.critical(self, "Ошибка восстановления сеанса", message)
+        self.statusBar().showMessage("Рабочий сеанс не восстановлен; текущий проект оставлен без изменений.")
+
+    def _workspace_restore_cancelled(self) -> None:
+        self._finish_workspace_restore_ui()
+        self.pending_workspace_session = None
+        self.statusBar().showMessage("Восстановление сеанса отменено; текущий проект не изменён.")
 
     def focus_command_search(self) -> None:
         self.command_search.setFocus()
@@ -1003,48 +1235,30 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Ошибка экспорта", str(exc))
 
     def _load_demo_data(self) -> None:
-        rng = np.random.default_rng(42)
-        particle_count = 500
-        time_steps = np.linspace(0.0, 1.0, 31)
-        initial = rng.uniform(-1.0, 1.0, size=(particle_count, 3))
-        velocity = rng.normal(0.0, 0.25, size=(particle_count, 3))
-        diameters = rng.lognormal(mean=-5.0, sigma=0.35, size=particle_count)
-        materials = rng.choice(["Material A", "Material B", "Material C"], size=particle_count)
-        records = []
-        for time_value in time_steps:
-            positions = initial + velocity * time_value
-            for index in range(particle_count):
-                records.append({
-                    "particle_id": index + 1,
-                    "time_s": float(time_value),
-                    "x": float(positions[index, 0]),
-                    "y": float(positions[index, 1]),
-                    "z": float(positions[index, 2]),
-                    "velocity_x": float(velocity[index, 0]),
-                    "velocity_y": float(velocity[index, 1]),
-                    "velocity_z": float(velocity[index, 2]),
-                    "speed": float(np.linalg.norm(velocity[index])),
-                    "diameter_m": float(diameters[index]),
-                    "material": str(materials[index]),
-                })
-        particles = pd.DataFrame(records)
-        t = np.linspace(0.0, 1.0, 301)
-        histories = pd.DataFrame({
-            "time_s": t,
-            "total_kinetic_energy_J": 100.0 + 20.0 * np.sin(2 * np.pi * 4 * t),
-            "particle_count": 25000 + 200 * np.sin(2 * np.pi * 0.5 * t),
-            "mean_speed_m_s": 0.35 + 0.05 * np.cos(2 * np.pi * 2 * t),
-        })
-        particle_name = self._add_dataset("Demo / Particle snapshots", particles, "Встроенные демонстрационные данные")
-        history_name = self._add_dataset("Demo / Global histories", histories, "Встроенные демонстрационные данные")
-        self.active_dataset = particle_name
-        self._refresh_project_tree()
-        self._activate_dataset(particle_name)
+        demo_sets = create_demo_datasets()
+        imported = []
+        for name, frame in demo_sets.items():
+            imported.append(self._add_dataset(
+                name,
+                frame,
+                "Встроенные демонстрационные данные",
+                source_info={
+                    "source_kind": "demo",
+                    "source_path": "",
+                    "source_key": name,
+                },
+            ))
+        if imported:
+            self.active_dataset = imported[0]
+            self._refresh_project_tree()
+            self._activate_dataset(imported[0])
 
     def closeEvent(self, event) -> None:
         self.play_timer.stop()
         if self.import_worker is not None:
             self.import_worker.cancel()
+        if self.workspace_worker is not None:
+            self.workspace_worker.cancel()
         super().closeEvent(event)
 
 
