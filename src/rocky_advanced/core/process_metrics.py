@@ -225,7 +225,16 @@ def segregation_profile(
     if data.empty:
         raise ValueError("No valid positive particle diameters are available")
 
-    data["bin"], edges = pd.cut(data["position"], bins=bins, labels=False, retbins=True, include_lowest=True)
+    if float(data["position"].min()) == float(data["position"].max()):
+        center = float(data["position"].iloc[0])
+        half_width = max(abs(center) * 1e-6, 0.5)
+        edges = np.array([center - half_width, center + half_width], dtype=float)
+        data["bin"] = 0
+    else:
+        data["bin"], edges = pd.cut(
+            data["position"], bins=bins, labels=False,
+            retbins=True, include_lowest=True,
+        )
     records = []
     for bin_index, group in data.dropna(subset=["bin"]).groupby("bin", sort=True):
         diameter = group["diameter"].to_numpy(dtype=float)
