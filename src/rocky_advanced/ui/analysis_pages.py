@@ -115,8 +115,13 @@ class ParticleAnalysisPage(QWidget):
         self.path_plot.setLabel("left", "Y, m")
         self.path_plot.setTitle("Проекция траектории выбранной частицы на XY")
         splitter.addWidget(self.path_plot)
+        table_splitter = QSplitter(Qt.Horizontal)
         self.table = QTableWidget()
-        splitter.addWidget(self.table)
+        self.summary_table = QTableWidget()
+        table_splitter.addWidget(self.table)
+        table_splitter.addWidget(self.summary_table)
+        table_splitter.setSizes([650, 400])
+        splitter.addWidget(table_splitter)
         splitter.setSizes([350, 300])
         root.addWidget(splitter, 1)
 
@@ -136,6 +141,7 @@ class ParticleAnalysisPage(QWidget):
         if frame is None:
             self.metrics_label.setText("Нет активного набора данных.")
             self.table.clear()
+            self.summary_table.clear()
             self.path_plot.clear()
             return
         _set_preferred(self.id_col, ("particle_id", "particle id", "id"))
@@ -187,6 +193,7 @@ class ParticleAnalysisPage(QWidget):
                 f"в направлении −X: {metrics['backward_fraction_pct']:.2f}%"
             )
             _fill_table(self.table, self.derived)
+            _fill_table(self.summary_table, self.summary)
             ids = self.derived[self.id_col.currentText()].dropna().drop_duplicates().tolist()
             self.particle_select.blockSignals(True)
             self.particle_select.clear()
@@ -205,10 +212,6 @@ class ParticleAnalysisPage(QWidget):
         if not selected_id:
             return
         values = self.derived[id_name]
-        try:
-            parsed_id = values.dtype.type(selected_id)
-        except Exception:
-            parsed_id = selected_id
         group = self.derived[values.astype(str) == selected_id]
         first_id = selected_id
         self.path_plot.clear()
