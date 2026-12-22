@@ -67,8 +67,13 @@ class ImportWorker(QRunnable):
                             cancel_event=self.cancel_event,
                             progress_callback=self.signals.progress.emit,
                         )
-                        tables[file_path.stem] = frame
-                        sources[file_path.stem] = str(file_path)
+                        name = file_path.stem
+                        counter = 2
+                        while name in tables:
+                            name = f"{file_path.stem} ({counter})"
+                            counter += 1
+                        tables[name] = frame
+                        sources[name] = str(file_path)
                     except ImportCancelled:
                         raise
                     except Exception as exc:
