@@ -259,7 +259,8 @@ class SpatialView(QWidget):
         if self.mesh_item is not None:
             self.mesh_item.resetTransform()
             self.mesh_item.translate(-float(center[0]), -float(center[1]), -float(center[2]))
-        self.view.opts["center"] = QVector3D(float(center[0]), float(center[1]), float(center[2]))
+        # Mesh vertices are translated by -center; aim the camera at the same origin.
+        self.view.opts["center"] = QVector3D(0.0, 0.0, 0.0)
         self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
         self.grid.resetTransform()
         self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
@@ -391,7 +392,8 @@ class SpatialView(QWidget):
                 pxMode=True,
             )
             self.view.addItem(self.scatter)
-            self.view.opts["center"] = QVector3D(float(center[0]), float(center[1]), float(center[2]))
+            # Particle coordinates are normalized by subtracting center.
+            self.view.opts["center"] = QVector3D(0.0, 0.0, 0.0)
             self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
             self.grid.resetTransform()
             self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
