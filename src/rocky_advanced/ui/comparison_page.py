@@ -104,7 +104,13 @@ class ComparisonPage(QWidget):
             return
         left_numeric = set(left.select_dtypes(include="number").columns)
         right_numeric = set(right.select_dtypes(include="number").columns)
-        common = [str(c) for c in left.columns if c in left_numeric.intersection(right_numeric)]
+        left_time = time_column(left)
+        right_time = time_column(right)
+        common = [
+            str(c) for c in left.columns
+            if c in left_numeric.intersection(right_numeric)
+            and c != left_time and c != right_time
+        ]
         self.field.addItems(common)
         if previous_field in common:
             self.field.setCurrentText(previous_field)
