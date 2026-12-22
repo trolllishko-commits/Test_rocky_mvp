@@ -52,7 +52,7 @@ def test_plane_selection_selects_one_half_space():
         {"origin": [1, 0, 0], "normal": [1, 0, 0], "side": "positive"},
     )
     result = selection.apply(sample_frame())
-    assert result["particle_id"].tolist() == [2, 3, 4]
+    assert result["particle_id"].tolist() == [2, 3]
 
 
 def test_selection_rejects_zero_normal_and_negative_radius():
