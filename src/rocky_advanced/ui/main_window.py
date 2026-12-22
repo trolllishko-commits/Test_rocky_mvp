@@ -1,111 +1,825 @@
 from __future__ import annotations
-from pathlib import Path
+
+import json
 import sys
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox,QTabWidget,QComboBox,QTableWidget,QTableWidgetItem,QSplitter,QFrame,QStatusBar,QSpinBox,QFormLayout)
-from rocky_advanced.core.analysis import numeric_summary,size_distribution,mixing_metrics,time_column
-from rocky_advanced.core.io import read_table,load_export_folder
-from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage,VibrationAnalysisPage
-from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
-from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
-from rocky_advanced.ui.screening_analysis_page import ScreeningAnalysisPage
-from rocky_advanced.ui.comparison_page import ComparisonPage
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDockWidget,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QSplitter,
+    QStatusBar,
+    QTabWidget,
+    QTableView,
+    QToolBar,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-STYLE="""
-QMainWindow,QWidget{background:#101827;color:#e5e7eb;font-family:Segoe UI;font-size:10pt}
-QTabWidget::pane{border:1px solid #29384d;border-radius:8px}
-QTabBar::tab{background:#1b293d;padding:10px 18px;margin-right:3px;border-top-left-radius:6px;border-top-right-radius:6px}
-QTabBar::tab:selected{background:#2563eb;color:white}
-QPushButton{background:#24344b;border:1px solid #40536d;border-radius:6px;padding:8px 13px}
-QPushButton:hover{background:#314968}
-QComboBox,QSpinBox,QTableWidget{background:#172438;border:1px solid #35465e;padding:5px}
-QHeaderView::section{background:#26374d;padding:6px;border:0}
-QFrame#metric{background:#19283c;border:1px solid #30445e;border-radius:8px}
+from rocky_advanced.core.analysis import numeric_summary, time_column
+from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
+from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame
+from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
+from rocky_advanced.ui.comparison_page import ComparisonPage
+from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
+from rocky_advanced.ui.data_model import DataFrameTableModel
+from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
+from rocky_advanced.ui.granulometry_page import GranulometryPage
+from rocky_advanced.ui.plot_page import PlotPage
+from rocky_advanced.ui.spatial_view import SpatialView
+
+
+STYLE = """
+QMainWindow,QWidget {
+    background:#101827; color:#e5e7eb; font-family:Segoe UI; font-size:10pt;
+}
+QDockWidget::title {
+    background:#1b293d; padding:7px; border:1px solid #29384d;
+}
+QTabWidget::pane { border:1px solid #29384d; }
+QTabBar::tab {
+    background:#1b293d; padding:8px 14px; margin-right:2px;
+}
+QTabBar::tab:selected { background:#2563eb; color:white; }
+QPushButton {
+    background:#24344b; border:1px solid #40536d; border-radius:5px;
+    padding:6px 10px;
+}
+QPushButton:hover { background:#314968; }
+QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit,QTreeWidget,QTableView,QTableWidget {
+    background:#172438; border:1px solid #35465e; padding:4px;
+}
+QHeaderView::section { background:#26374d; padding:5px; border:0; }
+QFrame#metric {
+    background:#19283c; border:1px solid #30445e; border-radius:7px;
+}
+QToolBar { background:#172438; border:0; spacing:6px; padding:4px; }
+QSlider::groove:horizontal { height:5px; background:#35465e; }
+QSlider::handle:horizontal {
+    background:#60a5fa; width:13px; margin:-5px 0; border-radius:6px;
+}
 """
+
+
+class OverviewPage(QWidget):
+    """Dataset summary and data quality at a glance."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.frame: pd.DataFrame | None = None
+        root = QVBoxLayout(self)
+        self.cards = QHBoxLayout()
+        self.values = []
+        for title in ("Строки", "Столбцы", "Пропуски", "Числовые поля"):
+            card = QFrame()
+            card.setObjectName("metric")
+            layout = QVBoxLayout(card)
+            label = QLabel(title)
+            label.setStyleSheet("color:#94a3b8")
+            value = QLabel("—")
+            value.setStyleSheet("font-size:21pt;font-weight:650")
+            layout.addWidget(label)
+            layout.addWidget(value)
+            self.cards.addWidget(card)
+            self.values.append(value)
+        root.addLayout(self.cards)
+        self.summary = QLabel("Откройте расчёт или импортируйте набор данных.")
+        self.summary.setWordWrap(True)
+        self.summary.setStyleSheet("font-size:12pt;padding:12px")
+        root.addWidget(self.summary)
+        self.fields = QTableView()
+        self.model = DataFrameTableModel()
+        self.fields.setModel(self.model)
+        root.addWidget(QLabel("Состав набора данных"), 0)
+        root.addWidget(self.fields, 1)
+
+    def set_frame(self, frame: pd.DataFrame | None, name: str = "") -> None:
+        self.frame = frame
+        if frame is None:
+            for value in self.values:
+                value.setText("—")
+            self.summary.setText("Откройте расчёт или импортируйте набор данных.")
+            self.model.set_frame(None)
+            return
+        numeric = frame.select_dtypes(include="number")
+        self.values[0].setText(f"{len(frame):,}")
+        self.values[1].setText(f"{len(frame.columns):,}")
+        self.values[2].setText(f"{int(frame.isna().sum().sum()):,}")
+        self.values[3].setText(f"{len(numeric.columns):,}")
+        memory_mb = float(frame.memory_usage(index=True, deep=True).sum()) / (1024 ** 2)
+        self.summary.setText(
+            f"Набор: {name}\n"
+            f"Объём в памяти: {memory_mb:.2f} MiB. "
+            f"Строк с полностью пустыми значениями: {int(frame.isna().all(axis=1).sum()):,}."
+        )
+        records = []
+        for column in frame.columns:
+            series = frame[column]
+            numeric_values = pd.to_numeric(series, errors="coerce")
+            is_numeric = pd.api.types.is_numeric_dtype(series)
+            records.append({
+                "Поле": str(column),
+                "Тип": str(series.dtype),
+                "Заполнено": int(series.notna().sum()),
+                "Пропуски": int(series.isna().sum()),
+                "Минимум": numeric_values.min() if is_numeric else "",
+                "Максимум": numeric_values.max() if is_numeric else "",
+            })
+        self.model.set_frame(pd.DataFrame(records))
+
+
+class AnalysisToolsPage(QWidget):
+    """Secondary tools, separated from the primary data exploration workflow."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        note = QLabel(
+            "Дополнительные анализы используют активный набор данных. "
+            "Они не изменяют исходную таблицу; результаты можно экспортировать отдельно."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#94a3b8;padding:5px")
+        root.addWidget(note)
+        self.tabs = QTabWidget()
+        self.particles = ParticleAnalysisPage()
+        self.contacts = ContactAnalysisPage()
+        self.transport = FlowAnalysisPage()
+        self.signal = VibrationAnalysisPage()
+        self.granulometry = GranulometryPage()
+        self.tabs.addTab(self.particles, "Частицы")
+        self.tabs.addTab(self.contacts, "Контакты")
+        self.tabs.addTab(self.transport, "Области и время")
+        self.tabs.addTab(self.signal, "Временные сигналы")
+        self.tabs.addTab(self.granulometry, "Размеры")
+        root.addWidget(self.tabs, 1)
+
+    def set_frame(self, frame: pd.DataFrame | None) -> None:
+        self.particles.set_dataset(frame)
+        self.contacts.set_dataset(frame)
+        self.transport.set_dataset(frame)
+        self.signal.set_dataset(frame)
+        self.granulometry.set_frame(frame)
+
+
 class MainWindow(QMainWindow):
- def __init__(self):
-  super().__init__();self.setWindowTitle("Rocky DEM Advanced | Engineering Post-Processing");self.resize(1500,950);self.setMinimumSize(1100,700)
-  self.tables={};self.active=None;self.manifest={};self._menus();self._ui();self._demo();self.statusBar().showMessage("Демо-данные. Импортируйте экспорт Rocky для инженерного анализа.")
- def _menus(self):
-  m=self.menuBar().addMenu("Файл");a=QAction("Импорт таблицы…",self);a.triggered.connect(self.open_file);m.addAction(a);a=QAction("Импорт папки Rocky…",self);a.triggered.connect(self.open_folder);m.addAction(a);a=QAction("Экспорт активной таблицы…",self);a.triggered.connect(self.save_table);m.addAction(a)
- def _ui(self):
-  root=QWidget();v=QVBoxLayout(root);head=QHBoxLayout();brand=QLabel("ROCKY <span style='color:#60a5fa'>ADVANCED</span>");brand.setTextFormat(Qt.RichText);brand.setStyleSheet("font-size:20pt;font-weight:700");head.addWidget(brand);head.addWidget(QLabel("Набор:"));self.dataset_selector=QComboBox();self.dataset_selector.currentTextChanged.connect(self.select_dataset);self.dataset_selector.setMinimumWidth(220);head.addWidget(self.dataset_selector);head.addStretch();self.source=QLabel("DEMO DATA");self.source.setStyleSheet("color:#fbbf24;padding:8px");head.addWidget(self.source)
-  for label,fn in (("Открыть файл",self.open_file),("Импорт Rocky",self.open_folder),("Экспорт",self.save_table)):
-   b=QPushButton(label);b.clicked.connect(fn);head.addWidget(b)
-  v.addLayout(head);self.tabs=QTabWidget();v.addWidget(self.tabs,1)
-  self.overview=QWidget();ov=QVBoxLayout(self.overview);cards=QHBoxLayout();self.metrics=[]
-  for label in ("Строки","Среднее","Станд. отклонение","Пропуски"):
-   f=QFrame();f.setObjectName("metric");z=QVBoxLayout(f);z.addWidget(QLabel(label));val=QLabel("—");val.setStyleSheet("font-size:20pt;font-weight:700");z.addWidget(val);cards.addWidget(f);self.metrics.append(val)
-  ov.addLayout(cards);row=QHBoxLayout();row.addWidget(QLabel("Показатель"));self.series=QComboBox();self.series.currentTextChanged.connect(self.plot_series);row.addWidget(self.series);row.addStretch();ov.addLayout(row)
-  split=QSplitter(Qt.Vertical);self.chart=pg.PlotWidget();self.chart.showGrid(x=True,y=True,alpha=.25);self.chart.setBackground("#172438");split.addWidget(self.chart);self.preview=QTableWidget();self.preview.setAlternatingRowColors(True);split.addWidget(self.preview);split.setSizes([500,260]);ov.addWidget(split,1);self.tabs.addTab(self.overview,"Обзор")
-  self.stats_page=QWidget();sl=QVBoxLayout(self.stats_page);self.stats_table=QTableWidget();sl.addWidget(QLabel("Описательная статистика и контроль качества данных"));sl.addWidget(self.stats_table);self.tabs.addTab(self.stats_page,"Статистика")
-  self.size_page=QWidget();sz=QVBoxLayout(self.size_page);form=QHBoxLayout();form.addWidget(QLabel("Колонка размера"));self.size_col=QComboBox();form.addWidget(self.size_col);form.addWidget(QLabel("Интервалы"));self.bins=QSpinBox();self.bins.setRange(5,200);self.bins.setValue(30);form.addWidget(self.bins);btn=QPushButton("Рассчитать распределение");btn.clicked.connect(self.calc_size);form.addWidget(btn);sz.addLayout(form);self.size_table=QTableWidget();sz.addWidget(self.size_table);self.tabs.addTab(self.size_page,"Гранулометрия")
-  self.mix_page=QWidget();mx=QVBoxLayout(self.mix_page);mf=QFormLayout();self.mix_col=QComboBox();mf.addRow("Колонка концентрации / состава",self.mix_col);mb=QPushButton("Рассчитать CV смешивания");mb.clicked.connect(self.calc_mix);mf.addRow(mb);mx.addLayout(mf);self.mix_result=QLabel("Выберите колонку с измерениями состава смеси.");self.mix_result.setStyleSheet("font-size:16pt;padding:20px");mx.addWidget(self.mix_result);mx.addStretch();self.tabs.addTab(self.mix_page,"Смешивание")
-  self.compare_page=ComparisonPage();self.tabs.addTab(self.compare_page,"Сравнение")
-  self.particle_page=ParticleAnalysisPage();self.tabs.addTab(self.particle_page,"Движение частиц")
-  self.vibration_page=VibrationAnalysisPage();self.tabs.addTab(self.vibration_page,"Вибрации и FFT")
-  self.flow_page=FlowAnalysisPage();self.tabs.addTab(self.flow_page,"Потоки и RTD")
-  self.contact_page=ContactAnalysisPage();self.tabs.addTab(self.contact_page,"Контакты")
-  self.screening_page=ScreeningAnalysisPage();self.tabs.addTab(self.screening_page,"Кривая разделения")
-  self.report_page=QWidget();rp=QVBoxLayout(self.report_page);rp.addWidget(QLabel("Экспорт исходной таблицы и статистики доступен через меню Файл. Инженерные отчёты будут расширяться по мере добавления проверенных расчётных модулей."));rp.addStretch();self.tabs.addTab(self.report_page,"Отчёты")
-  self.setCentralWidget(root);self.setStatusBar(QStatusBar())
- def _demo(self):
-  import numpy as np
-  t=np.linspace(0,10,201);self.tables={"Демонстрационные временные ряды":pd.DataFrame({"Time_s":t,"Particle_Count":10000+400*np.sin(t),"Mean_Velocity_m_s":1.5+.25*np.sin(t*1.3),"Kinetic_Energy_J":800+80*np.cos(t*.7)})};self.active=next(iter(self.tables));self.refresh()
- def open_file(self):
-  p,_=QFileDialog.getOpenFileName(self,"Импорт данных Rocky","","Data (*.csv *.xlsx *.xls *.parquet *.feather)")
-  if not p:return
-  try:self.tables[Path(p).stem]=read_table(p);self.active=Path(p).stem;self.refresh();self.source.setText("IMPORTED DATA");self.statusBar().showMessage(f"Импортировано: {p}")
-  except Exception as e:QMessageBox.critical(self,"Ошибка импорта",str(e))
- def open_folder(self):
-  p=QFileDialog.getExistingDirectory(self,"Папка экспорта Rocky")
-  if not p:return
-  try:
-   self.tables,self.manifest=load_export_folder(p);self.active=next(iter(self.tables));self.refresh();self.source.setText("ROCKY PREPOST EXPORT");self.statusBar().showMessage(f"Загружено таблиц: {len(self.tables)}. Папка: {p}")
-   if self.manifest.get("warnings"):QMessageBox.warning(self,"Предупреждения экспорта","\\n".join(self.manifest["warnings"]))
-  except Exception as e:QMessageBox.critical(self,"Ошибка импорта Rocky",str(e))
- def save_table(self):
-  if self.active is None:return
-  p,_=QFileDialog.getSaveFileName(self,"Экспорт таблицы","analysis_export.csv","CSV (*.csv);;Excel (*.xlsx)")
-  if not p:return
-  try:
-   df=self.tables[self.active];df.to_excel(p,index=False) if p.lower().endswith(".xlsx") else df.to_csv(p,index=False,encoding="utf-8-sig");self.statusBar().showMessage("Экспорт завершён: "+p)
-  except Exception as e:QMessageBox.critical(self,"Ошибка экспорта",str(e))
- def refresh(self):
-  if self.active not in self.tables:return
-  self.dataset_selector.blockSignals(True);self.dataset_selector.clear();self.dataset_selector.addItems(list(self.tables));self.dataset_selector.setCurrentText(self.active);self.dataset_selector.blockSignals(False)
-  df=self.tables[self.active];nums=df.select_dtypes(include="number").columns.tolist();self.metrics[0].setText(f"{len(df):,}");self.metrics[1].setText(f"{df[nums[0]].mean():.4g}" if nums else "—");self.metrics[2].setText(f"{df[nums[0]].std():.4g}" if nums else "—");self.metrics[3].setText(str(int(df.isna().sum().sum())))
-  for combo in (self.series,self.size_col,self.mix_col):combo.blockSignals(True);combo.clear();combo.addItems(nums);combo.blockSignals(False)
-  self.preview.setRowCount(min(150,len(df)));self.preview.setColumnCount(len(df.columns));self.preview.setHorizontalHeaderLabels([str(c) for c in df.columns])
-  for i in range(min(150,len(df))):
-   for j,c in enumerate(df.columns):self.preview.setItem(i,j,QTableWidgetItem(str(df.iloc[i,j])))
-  self.preview.resizeColumnsToContents();st=numeric_summary(df);self.stats_table.setRowCount(len(st));self.stats_table.setColumnCount(len(st.columns));self.stats_table.setHorizontalHeaderLabels([str(c) for c in st.columns])
-  for i in range(len(st)):
-   for j,c in enumerate(st.columns):self.stats_table.setItem(i,j,QTableWidgetItem(str(st.iloc[i,j])))
-  self.stats_table.resizeColumnsToContents();self.plot_series(self.series.currentText())
-  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df);self.contact_page.set_dataset(df);self.screening_page.set_dataset(df);self.compare_page.set_datasets(self.tables)
- def select_dataset(self,name):
-  if name in self.tables and name!=self.active:self.active=name;self.refresh()
- def plot_series(self,name):
-  self.chart.clear();df=self.tables.get(self.active)
-  if df is None or name not in df:return
-  tc=time_column(df);x=pd.to_numeric(df[tc],errors="coerce").to_numpy() if tc else range(len(df));y=pd.to_numeric(df[name],errors="coerce").to_numpy();self.chart.plot(x,y,pen=pg.mkPen("#60a5fa",width=2));self.chart.setLabel("bottom",tc or "Sample");self.chart.setLabel("left",name)
- def calc_size(self):
-  name=self.size_col.currentText()
-  if not name:return
-  from rocky_advanced.core.analysis import size_distribution
-  d=size_distribution(self.tables[self.active][name],self.bins.value());self._fill_table(self.size_table,d)
- def calc_mix(self):
-  name=self.mix_col.currentText()
-  if not name:return
-  r=mixing_metrics(self.tables[self.active][name]);self.mix_result.setText(f"N = {r['samples']}    Mean = {r['mean']:.5g}    SD = {r['std']:.5g}    CV = {r['cv_pct']:.3f}%")
- def _fill_table(self,w,df):
-  w.setRowCount(len(df));w.setColumnCount(len(df.columns));w.setHorizontalHeaderLabels([str(c) for c in df.columns])
-  for i in range(len(df)):
-   for j,c in enumerate(df.columns):w.setItem(i,j,QTableWidgetItem(str(df.iloc[i,j])))
-  w.resizeColumnsToContents()
-def run():
- app=QApplication.instance() or QApplication(sys.argv);app.setStyleSheet(STYLE);w=MainWindow();w.show();app.exec()
+    """General-purpose Rocky result exploration and post-processing workspace."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Rocky DEM Advanced | Simulation Post-Processing")
+        self.resize(1600, 1000)
+        self.setMinimumSize(1180, 760)
+
+        self.datasets: dict[str, pd.DataFrame] = {}
+        self.dataset_sources: dict[str, str] = {}
+        self.pipelines: dict[str, DataPipeline] = {}
+        self.manifest: dict = {}
+        self.active_dataset: str | None = None
+        self.filtered_frame: pd.DataFrame | None = None
+        self.current_time_column: str | None = None
+        self.time_values: list[float] = []
+        self.current_time_index = 0
+
+        self._create_actions()
+        self._build_workspace()
+        self._build_docks()
+        self._build_timeline()
+        self._build_menus()
+        self._build_toolbar()
+        self.setStatusBar(QStatusBar())
+        self._load_demo_data()
+        self.statusBar().showMessage("Демонстрационные данные. Импортируйте результаты Rocky для анализа.")
+
+    # ------------------------------------------------------------------
+    # UI construction
+    # ------------------------------------------------------------------
+    def _create_actions(self) -> None:
+        self.action_open_file = QAction("Импорт таблицы…", self)
+        self.action_open_file.triggered.connect(self.open_file)
+        self.action_open_folder = QAction("Импорт папки Rocky…", self)
+        self.action_open_folder.triggered.connect(self.open_folder)
+        self.action_export = QAction("Экспорт отфильтрованных данных…", self)
+        self.action_export.triggered.connect(self.export_filtered_data)
+        self.action_save_recipe = QAction("Сохранить Pipeline как шаблон…", self)
+        self.action_save_recipe.triggered.connect(self.save_pipeline_recipe)
+        self.action_load_recipe = QAction("Загрузить шаблон Pipeline…", self)
+        self.action_load_recipe.triggered.connect(self.load_pipeline_recipe)
+        self.action_exit = QAction("Выход", self)
+        self.action_exit.triggered.connect(self.close)
+        self.action_reset_filter = QAction("Сбросить Pipeline активного набора", self)
+        self.action_reset_filter.triggered.connect(self.reset_pipeline)
+
+    def _build_workspace(self) -> None:
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(5, 5, 5, 2)
+        self.workspace_tabs = QTabWidget()
+
+        self.spatial_view = SpatialView()
+        self.plot_page = PlotPage()
+        self.overview_page = OverviewPage()
+        self.analysis_page = AnalysisToolsPage()
+        self.comparison_page = ComparisonPage()
+
+        self.workspace_tabs.addTab(self.spatial_view, "3D View")
+        self.workspace_tabs.addTab(self.plot_page, "Графики")
+        self.workspace_tabs.addTab(self.overview_page, "Обзор данных")
+        self.workspace_tabs.addTab(self.analysis_page, "Инструменты анализа")
+        self.workspace_tabs.addTab(self.comparison_page, "Сравнение расчётов")
+        layout.addWidget(self.workspace_tabs, 1)
+
+        self.setCentralWidget(central)
+
+    def _build_docks(self) -> None:
+        # Left: project and non-destructive processing pipeline.
+        self.explorer_dock = QDockWidget("Проводник проекта", self)
+        self.explorer_dock.setObjectName("ProjectExplorerDock")
+        self.explorer_tabs = QTabWidget()
+
+        project_page = QWidget()
+        project_layout = QVBoxLayout(project_page)
+        project_layout.setContentsMargins(4, 4, 4, 4)
+        self.project_tree = QTreeWidget()
+        self.project_tree.setHeaderLabels(["Наборы данных", "Строки"])
+        self.project_tree.currentItemChanged.connect(self._project_item_changed)
+        project_layout.addWidget(self.project_tree)
+        self.explorer_tabs.addTab(project_page, "Проект")
+
+        pipeline_page = QWidget()
+        pipeline_layout = QVBoxLayout(pipeline_page)
+        self.pipeline_info = QLabel("Pipeline активного набора")
+        self.pipeline_info.setWordWrap(True)
+        pipeline_layout.addWidget(self.pipeline_info)
+        self.filter_expression = QLineEdit()
+        self.filter_expression.setPlaceholderText("diameter > 0.001 and velocity > 0.2")
+        pipeline_layout.addWidget(self.filter_expression)
+        self.filter_help = QLabel(
+            "Фильтр не меняет исходные данные. Для имён полей с пробелами используйте "
+            "col('Coordinate : X'). Пример: material in ['Steel', 'Aluminium']."
+        )
+        self.filter_help.setWordWrap(True)
+        self.filter_help.setStyleSheet("color:#94a3b8;font-size:9pt")
+        pipeline_layout.addWidget(self.filter_help)
+        filter_buttons = QHBoxLayout()
+        add_filter = QPushButton("Добавить фильтр")
+        add_filter.clicked.connect(self.add_filter)
+        remove_filter = QPushButton("Удалить")
+        remove_filter.clicked.connect(self.remove_filter)
+        reset_filter = QPushButton("Сбросить")
+        reset_filter.clicked.connect(self.reset_pipeline)
+        filter_buttons.addWidget(add_filter)
+        filter_buttons.addWidget(remove_filter)
+        filter_buttons.addWidget(reset_filter)
+        pipeline_layout.addLayout(filter_buttons)
+        self.pipeline_tree = QTreeWidget()
+        self.pipeline_tree.setHeaderLabels(["Операции обработки"])
+        self.pipeline_tree.itemChanged.connect(self._pipeline_item_changed)
+        pipeline_layout.addWidget(self.pipeline_tree, 1)
+        self.explorer_tabs.addTab(pipeline_page, "Pipeline")
+
+        self.explorer_dock.setWidget(self.explorer_tabs)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.explorer_dock)
+
+        # Right: contextual data information.
+        self.properties_dock = QDockWidget("Информация и свойства", self)
+        self.properties_dock.setObjectName("PropertiesDock")
+        properties = QWidget()
+        properties_layout = QVBoxLayout(properties)
+        self.properties_summary = QLabel("Выберите набор данных.")
+        self.properties_summary.setWordWrap(True)
+        self.properties_summary.setStyleSheet("color:#94a3b8;padding:5px")
+        properties_layout.addWidget(self.properties_summary)
+        self.properties_table = QTableView()
+        self.properties_model = DataFrameTableModel()
+        self.properties_table.setModel(self.properties_model)
+        properties_layout.addWidget(self.properties_table, 1)
+        self.properties_dock.setWidget(properties)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.properties_dock)
+
+        # Bottom: selected time-step data inspector.
+        self.inspector_dock = QDockWidget("Data Inspector", self)
+        self.inspector_dock.setObjectName("DataInspectorDock")
+        inspector = QWidget()
+        inspector_layout = QVBoxLayout(inspector)
+        inspector_layout.setContentsMargins(4, 4, 4, 4)
+        self.inspector_summary = QLabel("Нет активного набора данных.")
+        self.inspector_summary.setStyleSheet("color:#94a3b8")
+        inspector_layout.addWidget(self.inspector_summary)
+        self.inspector_table = QTableView()
+        self.inspector_model = DataFrameTableModel()
+        self.inspector_table.setModel(self.inspector_model)
+        self.inspector_table.setAlternatingRowColors(True)
+        inspector_layout.addWidget(self.inspector_table, 1)
+        self.inspector_dock.setWidget(inspector)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.inspector_dock)
+
+        self.resizeDocks([self.explorer_dock, self.properties_dock], [300, 330], Qt.Horizontal)
+        self.resizeDocks([self.inspector_dock], [260], Qt.Vertical)
+
+    def _build_timeline(self) -> None:
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(8, 4, 8, 4)
+        self.play_button = QPushButton("▶")
+        self.play_button.setFixedWidth(42)
+        self.play_button.setToolTip("Воспроизвести временную последовательность")
+        self.play_button.clicked.connect(self.toggle_playback)
+        self.previous_button = QPushButton("◀")
+        self.previous_button.setFixedWidth(36)
+        self.previous_button.clicked.connect(lambda: self.time_slider.setValue(max(0, self.time_slider.value() - 1)))
+        self.next_button = QPushButton("▶|")
+        self.next_button.setFixedWidth(36)
+        self.next_button.clicked.connect(lambda: self.time_slider.setValue(min(self.time_slider.maximum(), self.time_slider.value() + 1)))
+        self.time_slider = QSlider(Qt.Horizontal)
+        self.time_slider.setRange(0, 0)
+        self.time_slider.valueChanged.connect(self._time_index_changed)
+        self.time_label = QLabel("Временная шкала недоступна")
+        self.time_label.setMinimumWidth(210)
+        self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(QLabel("Время"))
+        row.addWidget(self.play_button)
+        row.addWidget(self.previous_button)
+        row.addWidget(self.time_slider, 1)
+        row.addWidget(self.next_button)
+        row.addWidget(self.time_label)
+        self.centralWidget().layout().addWidget(bar)
+        self.play_timer = QTimer(self)
+        self.play_timer.setInterval(100)
+        self.play_timer.timeout.connect(self._advance_time)
+
+    def _build_menus(self) -> None:
+        file_menu = self.menuBar().addMenu("Файл")
+        file_menu.addAction(self.action_open_file)
+        file_menu.addAction(self.action_open_folder)
+        file_menu.addSeparator()
+        file_menu.addAction(self.action_export)
+        file_menu.addSeparator()
+        file_menu.addAction(self.action_save_recipe)
+        file_menu.addAction(self.action_load_recipe)
+        file_menu.addSeparator()
+        file_menu.addAction(self.action_exit)
+
+        data_menu = self.menuBar().addMenu("Данные")
+        data_menu.addAction(self.action_reset_filter)
+
+        view_menu = self.menuBar().addMenu("Вид")
+        for dock in (self.explorer_dock, self.properties_dock, self.inspector_dock):
+            view_menu.addAction(dock.toggleViewAction())
+        view_menu.addSeparator()
+        for index in range(self.workspace_tabs.count()):
+            action = QAction(self.workspace_tabs.tabText(index), self)
+            action.triggered.connect(lambda _checked=False, i=index: self.workspace_tabs.setCurrentIndex(i))
+            view_menu.addAction(action)
+
+        tools_menu = self.menuBar().addMenu("Инструменты")
+        action = QAction("Инструменты анализа", self)
+        action.triggered.connect(lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page))
+        tools_menu.addAction(action)
+        action = QAction("Сравнение расчётов", self)
+        action.triggered.connect(lambda: self.workspace_tabs.setCurrentWidget(self.comparison_page))
+        tools_menu.addAction(action)
+
+    def _build_toolbar(self) -> None:
+        toolbar = QToolBar("Основные действия", self)
+        toolbar.setMovable(False)
+        toolbar.addAction(self.action_open_file)
+        toolbar.addAction(self.action_open_folder)
+        toolbar.addSeparator()
+        toolbar.addAction(self.action_export)
+        toolbar.addAction(self.action_save_recipe)
+        self.addToolBar(Qt.TopToolBarArea, toolbar)
+
+    # ------------------------------------------------------------------
+    # Data import and project navigation
+    # ------------------------------------------------------------------
+    def _unique_name(self, name: str) -> str:
+        candidate = name
+        counter = 2
+        while candidate in self.datasets:
+            candidate = f"{name} ({counter})"
+            counter += 1
+        return candidate
+
+    def _add_dataset(self, name: str, frame: pd.DataFrame, source: str) -> str:
+        key = self._unique_name(name)
+        self.datasets[key] = frame
+        self.dataset_sources[key] = source
+        self.pipelines[key] = DataPipeline()
+        if self.active_dataset is None:
+            self.active_dataset = key
+        return key
+
+    def open_file(self) -> None:
+        extensions = " ".join(f"*{suffix}" for suffix in sorted(SUPPORTED))
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Импорт данных", "", f"Поддерживаемые таблицы ({extensions})"
+        )
+        if not path:
+            return
+        try:
+            frame = read_table(path)
+            name = self._add_dataset(Path(path).stem, frame, path)
+            self._refresh_project_tree()
+            self._activate_dataset(name)
+            self.statusBar().showMessage(f"Импортировано {len(frame):,} строк из {path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка импорта", str(exc))
+
+    def open_folder(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Папка экспорта Rocky")
+        if not path:
+            return
+        try:
+            tables, manifest = load_export_folder(path)
+            if not tables:
+                raise ValueError("В выбранной папке не найдено таблиц.")
+            imported = []
+            for name, frame in tables.items():
+                key = self._add_dataset(name, frame, str(Path(path) / name))
+                imported.append(key)
+            self.manifest = manifest
+            self._refresh_project_tree()
+            self._activate_dataset(imported[0])
+            self.statusBar().showMessage(
+                f"Импортировано таблиц: {len(imported)}. Папка: {path}"
+            )
+            warnings = manifest.get("warnings", [])
+            if warnings:
+                preview = "\n".join(str(warning) for warning in warnings[:15])
+                QMessageBox.warning(
+                    self, "Предупреждения экспорта Rocky",
+                    preview + (f"\n… и ещё {len(warnings) - 15}" if len(warnings) > 15 else ""),
+                )
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка импорта Rocky", str(exc))
+
+    def _refresh_project_tree(self) -> None:
+        self.project_tree.blockSignals(True)
+        self.project_tree.clear()
+        for name, frame in self.datasets.items():
+            item = QTreeWidgetItem([name, f"{len(frame):,}"])
+            item.setData(0, Qt.UserRole, name)
+            item.setToolTip(0, self.dataset_sources.get(name, ""))
+            self.project_tree.addTopLevelItem(item)
+            item.setSelected(name == self.active_dataset)
+        self.project_tree.resizeColumnToContents(0)
+        self.project_tree.blockSignals(False)
+
+    def _project_item_changed(self, current: QTreeWidgetItem | None, _previous) -> None:
+        if current is None:
+            return
+        name = current.data(0, Qt.UserRole)
+        if name in self.datasets and name != self.active_dataset:
+            self._activate_dataset(name)
+
+    def _activate_dataset(self, name: str) -> None:
+        if name not in self.datasets:
+            return
+        self.active_dataset = name
+        self._refresh_project_tree()
+        self._refresh_dataset_workspace()
+
+    # ------------------------------------------------------------------
+    # Non-destructive processing pipeline
+    # ------------------------------------------------------------------
+    def _active_pipeline(self) -> DataPipeline:
+        if self.active_dataset is None:
+            return DataPipeline()
+        return self.pipelines.setdefault(self.active_dataset, DataPipeline())
+
+    def add_filter(self) -> None:
+        if self.active_dataset is None:
+            QMessageBox.information(self, "Нет набора данных", "Сначала импортируйте данные.")
+            return
+        expression = self.filter_expression.text().strip()
+        if not expression:
+            return
+        try:
+            # Validate against original input before committing the step.
+            filter_frame(self.datasets[self.active_dataset], expression)
+            self._active_pipeline().add_filter(expression)
+            self.filter_expression.clear()
+            self._refresh_dataset_workspace()
+            self.statusBar().showMessage(f"Добавлен фильтр: {expression}")
+        except FilterExpressionError as exc:
+            QMessageBox.warning(self, "Ошибка фильтра", str(exc))
+
+    def remove_filter(self) -> None:
+        item = self.pipeline_tree.currentItem()
+        if item is None:
+            return
+        index = item.data(0, Qt.UserRole)
+        if index is None:
+            return
+        steps = self._active_pipeline().steps
+        if 0 <= int(index) < len(steps):
+            self._active_pipeline().remove_step(int(index))
+            self._refresh_dataset_workspace()
+
+    def reset_pipeline(self) -> None:
+        if self.active_dataset is None:
+            return
+        self.pipelines[self.active_dataset] = DataPipeline()
+        self._refresh_dataset_workspace()
+        self.statusBar().showMessage("Pipeline активного набора сброшен; исходные данные не изменялись.")
+
+    def _refresh_pipeline_tree(self) -> None:
+        self.pipeline_tree.blockSignals(True)
+        self.pipeline_tree.clear()
+        pipeline = self._active_pipeline()
+        for index, step in enumerate(pipeline.steps):
+            item = QTreeWidgetItem([step.label])
+            item.setData(0, Qt.UserRole, index)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(0, Qt.Checked if step.enabled else Qt.Unchecked)
+            item.setToolTip(0, step.expression)
+            self.pipeline_tree.addTopLevelItem(item)
+        self.pipeline_info.setText(
+            f"Активных операций: {sum(step.enabled for step in pipeline.steps)} / {len(pipeline.steps)}. "
+            "Изменения применяются к представлению, оригинальный набор остаётся неизменным."
+        )
+        self.pipeline_tree.blockSignals(False)
+
+    def _pipeline_item_changed(self, item: QTreeWidgetItem, _column: int) -> None:
+        index = item.data(0, Qt.UserRole)
+        if index is None:
+            return
+        steps = self._active_pipeline().steps
+        if 0 <= int(index) < len(steps):
+            steps[int(index)].enabled = item.checkState(0) == Qt.Checked
+            self._refresh_dataset_workspace()
+
+    def save_pipeline_recipe(self) -> None:
+        if self.active_dataset is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить шаблон Pipeline", "analysis_recipe.json", "JSON (*.json)"
+        )
+        if not path:
+            return
+        data = {
+            "application": "Rocky DEM Advanced",
+            "schema_version": 1,
+            "dataset_name": self.active_dataset,
+            "pipeline": self._active_pipeline().to_dict(),
+        }
+        try:
+            Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.statusBar().showMessage(f"Шаблон Pipeline сохранён: {path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка сохранения шаблона", str(exc))
+
+    def load_pipeline_recipe(self) -> None:
+        if self.active_dataset is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Загрузить шаблон Pipeline", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            if data.get("application") != "Rocky DEM Advanced" or data.get("schema_version") != 1:
+                raise ValueError("Файл не является совместимым шаблоном Rocky DEM Advanced.")
+            pipeline = DataPipeline.from_dict(data.get("pipeline", {}))
+            # Validate all enabled steps before replacing the current recipe.
+            test_frame = self.datasets[self.active_dataset]
+            pipeline.apply(test_frame)
+            self.pipelines[self.active_dataset] = pipeline
+            self._refresh_dataset_workspace()
+            self.statusBar().showMessage(f"Шаблон Pipeline загружен: {path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка загрузки шаблона", str(exc))
+
+    # ------------------------------------------------------------------
+    # Timeline and data views
+    # ------------------------------------------------------------------
+    def _filtered_data(self) -> pd.DataFrame:
+        if self.active_dataset is None:
+            return pd.DataFrame()
+        return self._active_pipeline().apply(self.datasets[self.active_dataset])
+
+    def _refresh_dataset_workspace(self) -> None:
+        if self.active_dataset is None:
+            self._clear_workspace()
+            return
+        raw = self.datasets[self.active_dataset]
+        try:
+            self.filtered_frame = self._filtered_data()
+        except Exception as exc:
+            QMessageBox.warning(self, "Ошибка Pipeline", str(exc))
+            self.filtered_frame = raw.copy()
+
+        self._refresh_pipeline_tree()
+        self.overview_page.set_frame(raw, self.active_dataset)
+        self.plot_page.set_frame(self.filtered_frame)
+        self.analysis_page.set_frame(self.filtered_frame)
+        self.comparison_page.set_datasets(self.datasets)
+        self._refresh_properties(raw)
+        self._refresh_timeline()
+        self._refresh_time_dependent_views()
+
+    def _refresh_properties(self, frame: pd.DataFrame) -> None:
+        source = self.dataset_sources.get(self.active_dataset or "", "")
+        self.properties_summary.setText(
+            f"{self.active_dataset}\n"
+            f"Источник: {source}\n"
+            f"Исходных строк: {len(frame):,}\n"
+            f"После Pipeline: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,}"
+        )
+        records = []
+        for column in frame.columns:
+            series = frame[column]
+            numeric = pd.to_numeric(series, errors="coerce")
+            is_numeric = pd.api.types.is_numeric_dtype(series)
+            records.append({
+                "Поле": str(column),
+                "Тип": str(series.dtype),
+                "Заполнено": int(series.notna().sum()),
+                "Пропуски": int(series.isna().sum()),
+                "Минимум": numeric.min() if is_numeric and numeric.notna().any() else "",
+                "Максимум": numeric.max() if is_numeric and numeric.notna().any() else "",
+            })
+        self.properties_model.set_frame(pd.DataFrame(records))
+
+    def _refresh_timeline(self) -> None:
+        frame = self.filtered_frame
+        self.current_time_column = time_column(frame) if frame is not None else None
+        self.time_values = []
+        if self.current_time_column and frame is not None:
+            values = pd.to_numeric(frame[self.current_time_column], errors="coerce").dropna().unique()
+            self.time_values = sorted(float(value) for value in values)
+        self.time_slider.blockSignals(True)
+        self.time_slider.setEnabled(bool(self.time_values))
+        self.time_slider.setRange(0, max(0, len(self.time_values) - 1))
+        self.current_time_index = min(self.current_time_index, max(0, len(self.time_values) - 1))
+        self.time_slider.setValue(self.current_time_index)
+        self.time_slider.blockSignals(False)
+
+    def _current_frame(self) -> pd.DataFrame:
+        frame = self.filtered_frame if self.filtered_frame is not None else pd.DataFrame()
+        if not self.time_values or self.current_time_column is None or frame.empty:
+            return frame
+        current = self.time_values[self.current_time_index]
+        values = pd.to_numeric(frame[self.current_time_column], errors="coerce")
+        return frame.loc[values == current]
+
+    def _refresh_time_dependent_views(self) -> None:
+        frame = self._current_frame()
+        self.spatial_view.set_frame(frame)
+        self.inspector_model.set_frame(frame.head(5000))
+        if self.time_values:
+            current = self.time_values[self.current_time_index]
+            self.time_label.setText(
+                f"{self.current_time_index + 1:,}/{len(self.time_values):,}    t = {current:.7g}"
+            )
+        else:
+            self.time_label.setText("Временная шкала недоступна")
+        self.inspector_summary.setText(
+            f"Строк в выбранном состоянии: {len(frame):,}. "
+            f"Показано в таблице: {min(len(frame), 5000):,}."
+        )
+        self.statusBar().showMessage(
+            f"Набор: {self.active_dataset}. "
+            f"После фильтрации: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,} строк."
+        )
+
+    def _time_index_changed(self, index: int) -> None:
+        if not self.time_values:
+            return
+        self.current_time_index = max(0, min(index, len(self.time_values) - 1))
+        self._refresh_time_dependent_views()
+
+    def toggle_playback(self) -> None:
+        if not self.time_values:
+            return
+        if self.play_timer.isActive():
+            self.play_timer.stop()
+            self.play_button.setText("▶")
+        else:
+            if self.time_slider.value() >= self.time_slider.maximum():
+                self.time_slider.setValue(0)
+            self.play_timer.start()
+            self.play_button.setText("Ⅱ")
+
+    def _advance_time(self) -> None:
+        if self.time_slider.value() >= self.time_slider.maximum():
+            self.play_timer.stop()
+            self.play_button.setText("▶")
+            return
+        self.time_slider.setValue(self.time_slider.value() + 1)
+
+    def _clear_workspace(self) -> None:
+        self.filtered_frame = None
+        self.spatial_view.set_frame(None)
+        self.plot_page.set_frame(None)
+        self.overview_page.set_frame(None)
+        self.analysis_page.set_frame(None)
+        self.comparison_page.set_datasets(self.datasets)
+        self.properties_model.set_frame(None)
+        self.inspector_model.set_frame(None)
+        self.project_tree.clear()
+        self.pipeline_tree.clear()
+        self.time_values = []
+        self.time_slider.setRange(0, 0)
+        self.time_slider.setEnabled(False)
+        self.time_label.setText("Временная шкала недоступна")
+
+    # ------------------------------------------------------------------
+    # Export and demonstration data
+    # ------------------------------------------------------------------
+    def export_filtered_data(self) -> None:
+        if self.active_dataset is None:
+            QMessageBox.information(self, "Нет данных", "Сначала импортируйте набор данных.")
+            return
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Экспорт отфильтрованных данных",
+            f"{self.active_dataset.replace('/', '_')}_filtered.csv",
+            "CSV (*.csv);;Excel (*.xlsx);;Parquet (*.parquet)",
+        )
+        if not path:
+            return
+        try:
+            frame = self._filtered_data()
+            suffix = Path(path).suffix.lower()
+            if suffix == ".xlsx":
+                frame.to_excel(path, index=False)
+            elif suffix == ".parquet":
+                frame.to_parquet(path, index=False)
+            else:
+                frame.to_csv(path, index=False, encoding="utf-8-sig")
+            self.statusBar().showMessage(f"Экспортировано {len(frame):,} строк: {path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка экспорта", str(exc))
+
+    def _load_demo_data(self) -> None:
+        rng = np.random.default_rng(42)
+        particle_count = 500
+        time_steps = np.linspace(0.0, 1.0, 31)
+        initial = rng.uniform(-1.0, 1.0, size=(particle_count, 3))
+        velocity = rng.normal(0.0, 0.25, size=(particle_count, 3))
+        diameters = rng.lognormal(mean=-5.0, sigma=0.35, size=particle_count)
+        materials = rng.choice(["Material A", "Material B", "Material C"], size=particle_count)
+        records = []
+        for time_value in time_steps:
+            positions = initial + velocity * time_value
+            for index in range(particle_count):
+                records.append({
+                    "particle_id": index + 1,
+                    "time_s": float(time_value),
+                    "x": float(positions[index, 0]),
+                    "y": float(positions[index, 1]),
+                    "z": float(positions[index, 2]),
+                    "velocity_x": float(velocity[index, 0]),
+                    "velocity_y": float(velocity[index, 1]),
+                    "velocity_z": float(velocity[index, 2]),
+                    "speed": float(np.linalg.norm(velocity[index])),
+                    "diameter_m": float(diameters[index]),
+                    "material": str(materials[index]),
+                })
+        particles = pd.DataFrame(records)
+        t = np.linspace(0.0, 1.0, 301)
+        histories = pd.DataFrame({
+            "time_s": t,
+            "total_kinetic_energy_J": 100.0 + 20.0 * np.sin(2 * np.pi * 4 * t),
+            "particle_count": 25000 + 200 * np.sin(2 * np.pi * 0.5 * t),
+            "mean_speed_m_s": 0.35 + 0.05 * np.cos(2 * np.pi * 2 * t),
+        })
+        particle_name = self._add_dataset("Demo / Particle snapshots", particles, "Встроенные демонстрационные данные")
+        history_name = self._add_dataset("Demo / Global histories", histories, "Встроенные демонстрационные данные")
+        self.active_dataset = particle_name
+        self._refresh_project_tree()
+        self._activate_dataset(particle_name)
+
+    def closeEvent(self, event) -> None:
+        self.play_timer.stop()
+        super().closeEvent(event)
+
+
+def run() -> None:
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setStyleSheet(STYLE)
+    window = MainWindow()
+    window.show()
+    app.exec()
+
+
+if __name__ == "__main__":
+    run()
