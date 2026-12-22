@@ -46,6 +46,7 @@ from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
 from rocky_advanced.ui.granulometry_page import GranulometryPage
 from rocky_advanced.ui.plot_page import PlotPage
 from rocky_advanced.ui.spatial_view import SpatialView
+from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
 
 
 STYLE = """
@@ -168,6 +169,8 @@ class AnalysisToolsPage(QWidget):
         self.transport = FlowAnalysisPage()
         self.signal = VibrationAnalysisPage()
         self.granulometry = GranulometryPage()
+        self.spatial_selection = SpatialSelectionPage()
+        self.tabs.addTab(self.spatial_selection, "Пространственные выборки")
         self.tabs.addTab(self.particles, "Частицы")
         self.tabs.addTab(self.contacts, "Контакты")
         self.tabs.addTab(self.transport, "Области и время")
@@ -181,6 +184,7 @@ class AnalysisToolsPage(QWidget):
         self.transport.set_dataset(frame)
         self.signal.set_dataset(frame)
         self.granulometry.set_frame(frame)
+        self.spatial_selection.set_frame(frame)
 
 
 class MainWindow(QMainWindow):
