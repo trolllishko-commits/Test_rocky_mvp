@@ -61,7 +61,7 @@ def read_table(
         _check_cancel(cancel_event)
         if not chunks:
             return pd.DataFrame()
-        return pd.concat(chunks, ignore_index=True, copy=False)
+        return pd.concat(chunks, ignore_index=True)
 
     if ext == ".parquet":
         import pyarrow.parquet as pq
