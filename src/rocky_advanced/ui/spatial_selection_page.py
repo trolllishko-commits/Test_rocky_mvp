@@ -165,7 +165,9 @@ class SpatialSelectionPage(QWidget):
         self.frame = frame
         self.selection = None
         self.selected_frame = pd.DataFrame()
-        names = [] if frame is None else [str(column) for column in frame.columns]
+        names = [] if frame is None else [
+            str(column) for column in frame.select_dtypes(include="number").columns
+        ]
         for combo, axis in ((self.x_col, "x"), (self.y_col, "y"), (self.z_col, "z")):
             combo.clear()
             combo.addItems(names)
