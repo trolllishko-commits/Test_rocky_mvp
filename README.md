@@ -22,7 +22,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
 - **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
 - **Time Controller (bottom):** select the time field explicitly and navigate/play back unique saved values. A conventional time column is preselected only when its name is recognized.
-- **Analysis Tools:** optional particle, contact, region/time, signal, and particle-size tools.
+- **Analysis extensions:** built-in tools and third-party Python entry points are hosted separately from the core workspace; tools can declare data prerequisites and report when a dataset is incompatible.
 - **Run Comparison:** align and compare selected time series from multiple datasets.
 
 Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
@@ -105,3 +105,6 @@ GitHub Actions runs tests and builds RockyDEMAdvanced.exe as the RockyDEMAdvance
 6. **Analysis extensions:** contact networks, particle tracking, residence time, mixing/segregation and discipline-specific modules.
 
 The roadmap separates what is already implemented from planned features. No result or property is presented as available until it has been confirmed in the source dataset.
+
+
+Extension developers: see docs/EXTENSIONS.md for the analysis plugin contract and entry-point registration.
