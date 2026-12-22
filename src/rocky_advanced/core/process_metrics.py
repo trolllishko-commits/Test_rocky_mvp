@@ -58,6 +58,9 @@ def particle_plane_crossings(
     origin = np.asarray(plane_point, dtype=float)
     if origin.shape != (3,) or not np.isfinite(origin).all():
         raise ValueError("plane_point must contain three finite components")
+    # The plane point is supplied in the same source length unit as x/y/z.
+    # Convert it here together with all particle coordinates.
+    origin = origin * float(length_unit_to_m)
     normal = _vector3(plane_normal, "plane_normal")
 
     data = frame.copy()
