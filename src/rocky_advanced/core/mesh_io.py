@@ -6,6 +6,7 @@ import numpy as np
 
 
 MAX_STL_TRIANGLES = 1_000_000
+MAX_STL_FILE_BYTES = 256 * 1024 * 1024
 
 
 def read_stl(path: str | Path, *, max_triangles: int = MAX_STL_TRIANGLES) -> tuple[np.ndarray, np.ndarray]:
@@ -18,6 +19,12 @@ def read_stl(path: str | Path, *, max_triangles: int = MAX_STL_TRIANGLES) -> tup
     source = Path(path)
     if max_triangles < 1:
         raise ValueError("max_triangles must be positive")
+    file_size = source.stat().st_size
+    if file_size > MAX_STL_FILE_BYTES:
+        raise ValueError(
+            f"STL file is {file_size / (1024 * 1024):.1f} MiB; "
+            f"limit is {MAX_STL_FILE_BYTES / (1024 * 1024):.0f} MiB"
+        )
     raw = source.read_bytes()
     if len(raw) < 15:
         raise ValueError("STL file is empty or too small")
