@@ -37,7 +37,7 @@ The primary workflow is:
 - Project Explorer: all loaded files, datasets, and data entities.
 - Processing Pipeline: ordered filters and future modifiers; steps can be enabled/disabled, removed, saved, loaded, and reused.
 - Spatial Selections: reusable box, sphere, cylinder, and plane half-space regions for point/particle datasets.
-- Spatial View: 3D particle/point cloud display, numeric and categorical field coloring, point-size mapping, camera control, and later geometry, clipping, and picking.
+- Spatial View: 3D particle/point cloud display, numeric and categorical field coloring, point-size mapping, camera control, and STL surface overlay with explicit scale; CAD assemblies, clipping, and picking remain future work.
 - Plot Workspace: generic XY plots, multiple curves, derived values, plot layouts, and export.
 - Data Inspector: tabular access to the data currently selected in the pipeline/time step.
 - Properties / Information: field types, row counts, missing values, numeric ranges, units and provenance when known.
@@ -68,6 +68,6 @@ A workspace session is a versioned JSON manifest. It stores source file/folder r
 
 ## Current implementation focus
 
-This release focuses on the foundation: project navigation, a dockable engineering workspace, 3D particle snapshots, generic XY plotting, time navigation, non-destructive filter pipelines, table inspection, reusable pipeline recipes, and optional analysis tools.
+This release focuses on the foundation: project navigation, a dockable engineering workspace, 3D particle snapshots with STL equipment overlay, generic XY plotting, time navigation, non-destructive filter pipelines, table inspection, reusable pipeline recipes, and optional analysis tools.
 
-The current 3D view is a point-cloud renderer with numeric and low-cardinality categorical coloring plus optional size mapping. Export presets now provide reusable field selection and numeric time-window export. CAD geometry, contact glyph rendering, particle picking, spatial clipping, volume fields, lazy loading, and large-scale GPU rendering are later milestones and must not be represented as complete yet.
+The current 3D view is a point-cloud renderer with numeric and low-cardinality categorical coloring, optional size mapping, and STL surface overlay with a user-entered scale. Export presets provide reusable field selection and numeric time-window export. CAD assemblies, contact glyph rendering, particle picking, spatial clipping, volume fields, lazy loading, and large-scale GPU rendering are later milestones and must not be represented as complete yet.
