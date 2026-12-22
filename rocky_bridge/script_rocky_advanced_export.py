@@ -135,6 +135,8 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
     rows_written = 0
     steps_written = 0
     id_attribute = None
+    optional_fields = ("size", "x_axis", "y_axis", "z_axis", "orientation_angle")
+    optional_field_counts = {name: 0 for name in optional_fields}
     id_available_count = 0
     id_missing_count = 0
     with open(target, "w", newline="", encoding="utf-8-sig") as stream:
@@ -142,7 +144,7 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
         writer.writerow([
             "time_step_index", "time", "particle_index", "particle_id",
             "x", "y", "z",
-        ])
+        ] + list(optional_fields))
         for step_index in range(0, len(time_set), stride_t):
             try:
                 # IterParticles returns an iterator. Consume it incrementally
@@ -180,13 +182,26 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
                 else:
                     id_available_count += 1
 
+                optional_values = []
+                for field_name in optional_fields:
+                    value, _ = _read_optional_attribute(particle, (field_name,))
+                    try:
+                        numeric_value = float(value) if value is not None else None
+                    except Exception:
+                        numeric_value = None
+                    if numeric_value is None:
+                        optional_values.append("")
+                    else:
+                        optional_values.append(numeric_value)
+                        optional_field_counts[field_name] += 1
+
                 writer.writerow([
                     step_index,
                     "" if step_time is None else step_time,
                     particle_index,
                     "" if particle_id is None else particle_id,
                     x, y, z,
-                ])
+                ] + optional_values)
                 rows_written += 1
                 step_rows += 1
             if step_rows:
@@ -209,6 +224,22 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
         "particle_id_runtime_attribute": id_attribute,
         "particle_id_values": id_available_count,
         "particle_id_missing_values": id_missing_count,
+        "optional_particle_fields": {
+            name: {
+                "available_values": optional_field_counts[name],
+                "total_rows": rows_written,
+                "availability": (
+                    "available" if optional_field_counts[name] == rows_written
+                    else "partial" if optional_field_counts[name] > 0
+                    else "unavailable"
+                ),
+            }
+            for name in optional_fields
+        },
+        "optional_particle_field_unit_note": (
+            "Optional size/orientation fields are written without unit conversion. "
+            "Their units/semantics must be verified for the source model and particle type."
+        ),
         "time_step_stride": stride_t,
         "particle_stride": stride_p,
         "max_particles_per_timestep": max_particles,
@@ -408,6 +439,8 @@ def main():
     manifest["notes"] = [
         "Only documented GetCurveNames/GetNumpyCurve data is exported as curves.",
         "Particle x/y/z coordinates are read from IterParticles(time_step).",
+        "Particle size and orientation fields (size, x_axis, y_axis, z_axis, orientation_angle) are runtime-probed and exported when available.",
+        "Optional size/orientation values are not converted; verify their units and interpretation for each particle type.",
         "Particle identifiers are runtime-probed and are not assumed to exist.",
         "particle_index is local to one snapshot and must not be used for trajectory matching.",
         "Particle grid-function array export is opt-in via EXPORT_GRID_FUNCTION_ARRAYS.",
