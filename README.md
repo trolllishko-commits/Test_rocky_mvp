@@ -9,7 +9,7 @@ The application does not run DEM simulations and does not modify the source Rock
 The UI follows established engineering post-processing patterns from EDEM Analyst, OVITO, ParaView, Tecplot, and EnSight:
 
 - **Project Explorer (left):** loaded datasets and sources.
-- **Pipeline (left):** ordered, non-destructive filters that can be enabled, disabled, removed, saved as a recipe, and reused.
+- **Pipeline (left):** ordered, non-destructive filters and Calculator-derived fields that can be enabled, disabled, removed, saved as a recipe, and reused.
 - **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
 - **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
 - **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, and bounded rendering.
@@ -34,9 +34,9 @@ Supported tabular inputs:
 
 The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots; CAD geometry rendering, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
 
-## Safe filter expressions
+## Pipeline filters and Calculator
 
-The Pipeline currently supports comparisons, arithmetic, boolean conditions, and in membership.
+The Pipeline supports filters and derived fields calculated from existing columns. The safe Calculator supports arithmetic, comparisons, boolean conditions, membership, and a whitelist of numeric functions (`sqrt`, `abs`, `log`, `sin`, `cos`, `hypot`, `clip`, and others). Arbitrary Python execution, attribute access, imports, and unapproved calls are rejected.
 
 Examples:
 
@@ -44,7 +44,11 @@ Examples:
     material in ['Material A', 'Material B']
     col('Coordinate : X') >= 0
 
-Arbitrary Python execution, attribute access, imports, and function calls are not allowed. Pipeline recipes are stored as JSON and can be reused on another dataset with compatible field names. Export presets independently store selected fields and optional time bounds.
+Calculator field example:
+
+    speed = sqrt(vx**2 + vy**2)
+
+Power exponents and expression complexity are bounded. Source datasets are never overwritten. Pipeline recipes are stored as JSON and can be reused on another dataset with compatible field names. Export presets independently store selected fields and optional time bounds.
 
 ## Rocky DEM 2025 R1 SP00 bridge
 
