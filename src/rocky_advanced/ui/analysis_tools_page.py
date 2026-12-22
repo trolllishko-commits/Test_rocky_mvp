@@ -12,6 +12,7 @@ from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnal
 from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
 from rocky_advanced.ui.granulometry_page import GranulometryPage
+from rocky_advanced.ui.distribution_page import DistributionPage
 from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
 
 
@@ -27,10 +28,19 @@ def _register_builtin_tools(registry: AnalysisToolRegistry) -> None:
         availability=lambda frame: has_numeric_fields(frame, 3),
     ))
     registry.register(AnalysisToolSpec(
-        plugin_id="field-distribution",
-        title="Распределение поля",
-        description="Гистограмма выбранного числового поля с выбором числа интервалов и весов.",
+        plugin_id="numeric-distribution",
+        title="Распределение числового поля",
+        description="Общая гистограмма любого числового поля, включая отрицательные значения, с необязательным взвешиванием.",
         category="General",
+        create_widget=lambda parent: DistributionPage(parent),
+        set_dataset=lambda widget, frame: widget.set_frame(frame),
+        availability=lambda frame: has_numeric_fields(frame, 1),
+    ))
+    registry.register(AnalysisToolSpec(
+        plugin_id="particle-size-distribution",
+        title="Гранулометрия частиц",
+        description="Распределение размеров частиц по числу или по выбранному весовому полю.",
+        category="Rocky DEM",
         create_widget=lambda parent: GranulometryPage(parent),
         set_dataset=lambda widget, frame: widget.set_frame(frame),
         availability=lambda frame: has_numeric_fields(frame, 1),
