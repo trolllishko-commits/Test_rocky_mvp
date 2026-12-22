@@ -112,3 +112,23 @@ def test_segregation_index_is_nan_when_all_weights_are_zero():
     )
     assert np.isnan(metrics["global_mean_diameter"])
     assert np.isnan(metrics["segregation_index_pct"])
+
+
+
+def test_plane_point_uses_same_source_units_as_particle_coordinates():
+    frame = pd.DataFrame({
+        "id": [1, 1],
+        "time": [0.0, 2.0],
+        "x": [-10.0, 10.0],
+        "y": [0.0, 0.0],
+        "z": [0.0, 0.0],
+    })
+    events = particle_plane_crossings(
+        frame, "id", "time", "x", "y", "z",
+        plane_point=(5.0, 0.0, 0.0),
+        plane_normal=(1.0, 0.0, 0.0),
+        length_unit_to_m=1e-3,
+        particle_mass_kg=0.1,
+    )
+    assert len(events) == 1
+    assert events.iloc[0]["time_s"] == pytest.approx(1.5)
