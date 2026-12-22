@@ -24,6 +24,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Time Controller (bottom):** select the time field explicitly and navigate/play back unique saved values. A conventional time column is preselected only when its name is recognized.
 - **Analysis extensions:** built-in tools and third-party Python entry points are hosted separately from the core workspace; tools can declare data prerequisites and report when a dataset is incompatible.
 - **Generic numeric distributions:** histogram any numeric field, including negative values, with optional weighting by another numeric field. Particle-size granulometry is kept as a separate DEM-specific extension.
+- **Generic time-series analysis:** time-domain statistics and one-sided FFT for any selected numeric field, with explicit time/signal labels and sampling-uniformity checks. The mechanics-focused vibration analysis remains a separate engineering extension.
 - **Run Comparison:** align and compare selected time series from multiple datasets.
 
 Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
