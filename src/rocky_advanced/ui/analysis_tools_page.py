@@ -13,6 +13,7 @@ from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
 from rocky_advanced.ui.granulometry_page import GranulometryPage
 from rocky_advanced.ui.distribution_page import DistributionPage
+from rocky_advanced.ui.signal_analysis_page import SignalAnalysisPage
 from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
 
 
@@ -46,10 +47,19 @@ def _register_builtin_tools(registry: AnalysisToolRegistry) -> None:
         availability=lambda frame: has_numeric_fields(frame, 1),
     ))
     registry.register(AnalysisToolSpec(
-        plugin_id="signal-spectrum",
-        title="Спектр временного сигнала",
-        description="Частотный анализ числового сигнала при явно выбранных полях времени, перемещения и единицах.",
+        plugin_id="time-series-analysis",
+        title="Анализ временного ряда",
+        description="Универсальная статистика сигнала и FFT для любого числового поля; проверяет равномерность временной дискретизации.",
         category="General",
+        create_widget=lambda parent: SignalAnalysisPage(parent),
+        set_dataset=lambda widget, frame: widget.set_frame(frame),
+        availability=lambda frame: has_numeric_fields(frame, 2),
+    ))
+    registry.register(AnalysisToolSpec(
+        plugin_id="vibration-analysis",
+        title="Вибрационный анализ",
+        description="Инженерный анализ перемещения с явным выбором единиц времени и длины; расчёт частоты, амплитуды и показателей вибрации.",
+        category="Engineering",
         create_widget=lambda parent: VibrationAnalysisPage(parent),
         set_dataset=lambda widget, frame: widget.set_dataset(frame),
         availability=lambda frame: has_numeric_fields(frame, 2),
