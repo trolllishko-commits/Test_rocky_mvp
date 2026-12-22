@@ -476,6 +476,8 @@ class MainWindow(QMainWindow):
         self.command_search.setClearButtonEnabled(True)
         self.command_search.setMaximumWidth(290)
         self.quick_commands = {
+            "Открыть рабочий сеанс…": self.open_workspace,
+            "Сохранить рабочий сеанс…": self.save_workspace,
             "Импорт таблицы…": self.open_file,
             "Импорт папки Rocky…": self.open_folder,
             "Экспорт выбранных данных…": self.export_filtered_data,
