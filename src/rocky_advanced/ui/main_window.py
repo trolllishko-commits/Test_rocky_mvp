@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
 from rocky_advanced.core.analysis import numeric_summary,size_distribution,mixing_metrics,time_column
 from rocky_advanced.core.io import read_table,load_export_folder
 from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage,VibrationAnalysisPage
+from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
 
 STYLE="""
 QMainWindow,QWidget{background:#101827;color:#e5e7eb;font-family:Segoe UI;font-size:10pt}
@@ -28,7 +29,7 @@ class MainWindow(QMainWindow):
  def _menus(self):
   m=self.menuBar().addMenu("Файл");a=QAction("Импорт таблицы…",self);a.triggered.connect(self.open_file);m.addAction(a);a=QAction("Импорт папки Rocky…",self);a.triggered.connect(self.open_folder);m.addAction(a);a=QAction("Экспорт активной таблицы…",self);a.triggered.connect(self.save_table);m.addAction(a)
  def _ui(self):
-  root=QWidget();v=QVBoxLayout(root);head=QHBoxLayout();brand=QLabel("ROCKY <span style='color:#60a5fa'>ADVANCED</span>");brand.setTextFormat(Qt.RichText);brand.setStyleSheet("font-size:20pt;font-weight:700");head.addWidget(brand);head.addStretch();self.source=QLabel("DEMO DATA");self.source.setStyleSheet("color:#fbbf24;padding:8px");head.addWidget(self.source)
+  root=QWidget();v=QVBoxLayout(root);head=QHBoxLayout();brand=QLabel("ROCKY <span style='color:#60a5fa'>ADVANCED</span>");brand.setTextFormat(Qt.RichText);brand.setStyleSheet("font-size:20pt;font-weight:700");head.addWidget(brand);head.addWidget(QLabel("Набор:"));self.dataset_selector=QComboBox();self.dataset_selector.currentTextChanged.connect(self.select_dataset);self.dataset_selector.setMinimumWidth(220);head.addWidget(self.dataset_selector);head.addStretch();self.source=QLabel("DEMO DATA");self.source.setStyleSheet("color:#fbbf24;padding:8px");head.addWidget(self.source)
   for label,fn in (("Открыть файл",self.open_file),("Импорт Rocky",self.open_folder),("Экспорт",self.save_table)):
    b=QPushButton(label);b.clicked.connect(fn);head.addWidget(b)
   v.addLayout(head);self.tabs=QTabWidget();v.addWidget(self.tabs,1)
@@ -43,6 +44,7 @@ class MainWindow(QMainWindow):
   self.compare_page=QWidget();cp=QVBoxLayout(self.compare_page);self.compare_note=QLabel("Загрузите второй CSV/XLSX через меню импорта сравнения в следующем обновлении. Сейчас доступен импорт одного набора данных.");self.compare_note.setWordWrap(True);cp.addWidget(self.compare_note);self.tabs.addTab(self.compare_page,"Сравнение")
   self.particle_page=ParticleAnalysisPage();self.tabs.addTab(self.particle_page,"Движение частиц")
   self.vibration_page=VibrationAnalysisPage();self.tabs.addTab(self.vibration_page,"Вибрации и FFT")
+  self.flow_page=FlowAnalysisPage();self.tabs.addTab(self.flow_page,"Потоки и RTD")
   self.report_page=QWidget();rp=QVBoxLayout(self.report_page);rp.addWidget(QLabel("Экспорт исходной таблицы и статистики доступен через меню Файл. Инженерные отчёты будут расширяться по мере добавления проверенных расчётных модулей."));rp.addStretch();self.tabs.addTab(self.report_page,"Отчёты")
   self.setCentralWidget(root);self.setStatusBar(QStatusBar())
  def _demo(self):
@@ -68,6 +70,8 @@ class MainWindow(QMainWindow):
    df=self.tables[self.active];df.to_excel(p,index=False) if p.lower().endswith(".xlsx") else df.to_csv(p,index=False,encoding="utf-8-sig");self.statusBar().showMessage("Экспорт завершён: "+p)
   except Exception as e:QMessageBox.critical(self,"Ошибка экспорта",str(e))
  def refresh(self):
+  if self.active not in self.tables:return
+  self.dataset_selector.blockSignals(True);self.dataset_selector.clear();self.dataset_selector.addItems(list(self.tables));self.dataset_selector.setCurrentText(self.active);self.dataset_selector.blockSignals(False)
   df=self.tables[self.active];nums=df.select_dtypes(include="number").columns.tolist();self.metrics[0].setText(f"{len(df):,}");self.metrics[1].setText(f"{df[nums[0]].mean():.4g}" if nums else "—");self.metrics[2].setText(f"{df[nums[0]].std():.4g}" if nums else "—");self.metrics[3].setText(str(int(df.isna().sum().sum())))
   for combo in (self.series,self.size_col,self.mix_col):combo.blockSignals(True);combo.clear();combo.addItems(nums);combo.blockSignals(False)
   self.preview.setRowCount(min(150,len(df)));self.preview.setColumnCount(len(df.columns));self.preview.setHorizontalHeaderLabels([str(c) for c in df.columns])
@@ -77,7 +81,9 @@ class MainWindow(QMainWindow):
   for i in range(len(st)):
    for j,c in enumerate(st.columns):self.stats_table.setItem(i,j,QTableWidgetItem(str(st.iloc[i,j])))
   self.stats_table.resizeColumnsToContents();self.plot_series(self.series.currentText())
-  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df)
+  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df)
+ def select_dataset(self,name):
+  if name in self.tables and name!=self.active:self.active=name;self.refresh()
  def plot_series(self,name):
   self.chart.clear();df=self.tables.get(self.active)
   if df is None or name not in df:return
