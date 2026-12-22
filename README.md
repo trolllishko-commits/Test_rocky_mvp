@@ -17,7 +17,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Plots (center):** generic XY plots from any numeric fields.
 - **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
 - **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
-- **Time Controller (bottom):** step selection and playback when a numeric time field is present.
+- **Time Controller (bottom):** select the time field explicitly and navigate/play back unique saved values. A conventional time column is preselected only when its name is recognized.
 - **Analysis Tools:** optional particle, contact, region/time, signal, and particle-size tools.
 - **Run Comparison:** align and compare selected time series from multiple datasets.
 
@@ -32,7 +32,7 @@ Supported tabular inputs:
 - Feather
 - Rocky bridge export directory (recursive CSV import plus manifest.json)
 
-The 3D renderer reads three coordinate columns and can color points by a numeric property. The current viewport displays particle/point snapshots; CAD geometry rendering, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
+The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots; CAD geometry rendering, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
 
 ## Safe filter expressions
 
@@ -63,7 +63,7 @@ Important limitations:
 - particle_index is an index within one snapshot, not a persistent particle ID.
 - Stable particle identity is runtime-probed but not guaranteed by the cited API contract. Particle trajectories must not be reconstructed from row order.
 - Contact histories are available only when the relevant contact collection was enabled during the calculation.
-- Units must be verified for the source project. A field name alone does not establish a unit.
+- Coordinates and time are exported in native model units without conversion. Units must be verified for the source project; a field name alone does not establish a unit. Analysis tools that convert to SI require the user to select the source units explicitly.
 - The bridge is read-only and does not modify the Rocky project or its results.
 
 See docs/ROCKY_API_2025_R1_SP00.md for verified API integration points and docs/PRODUCT_DIRECTION.md for product rationale and roadmap.
