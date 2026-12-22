@@ -154,12 +154,18 @@ class ParticleAnalysisPage(QWidget):
         self.summary = None
         self.particle_select.clear()
         self.export_button.setEnabled(False)
-        combos = (self.id_col, self.time_col, self.x_col, self.y_col, self.z_col)
-        for combo in combos:
+        self.id_col.blockSignals(True)
+        self.id_col.clear()
+        if frame is not None:
+            self.id_col.addItems([str(c) for c in frame.columns])
+        self.id_col.blockSignals(False)
+        numeric_names = [] if frame is None else [
+            str(c) for c in frame.select_dtypes(include="number").columns
+        ]
+        for combo in (self.time_col, self.x_col, self.y_col, self.z_col):
             combo.blockSignals(True)
             combo.clear()
-            if frame is not None:
-                combo.addItems([str(c) for c in frame.columns])
+            combo.addItems(numeric_names)
             combo.blockSignals(False)
         if frame is None:
             self.metrics_label.setText("Нет активного набора данных.")
@@ -350,11 +356,13 @@ class VibrationAnalysisPage(QWidget):
     def set_dataset(self, frame: pd.DataFrame | None) -> None:
         self.dataset = frame
         self.result = None
+        numeric_cols = [] if frame is None else [
+            str(c) for c in frame.select_dtypes(include="number").columns
+        ]
         for combo in (self.time_col, self.displacement_col):
             combo.blockSignals(True)
             combo.clear()
-            if frame is not None:
-                combo.addItems([str(c) for c in frame.columns])
+            combo.addItems(numeric_cols)
             combo.blockSignals(False)
         if frame is None:
             self.result_label.setText("Нет активного набора данных.")
@@ -362,7 +370,6 @@ class VibrationAnalysisPage(QWidget):
             self.spectrum_plot.clear()
             return
         _set_preferred(self.time_col, ("time_s", "time", "time (s)", "simulation time", "t"))
-        numeric_cols = [str(c) for c in frame.select_dtypes(include="number").columns]
         preferred = next(
             (c for c in numeric_cols if any(k in c.lower() for k in ("displacement", "coordinate", "position"))
              or c.strip().lower() in {"x", "y", "z"}),
