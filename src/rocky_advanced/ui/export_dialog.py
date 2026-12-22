@@ -49,14 +49,19 @@ class ExportDialog(QDialog):
             self.columns_list.addItem(item)
         root.addWidget(self.columns_list, 1)
 
-        root.addWidget(QLabel("Фильтр по времени"))
+        root.addWidget(QLabel("Фильтр по времени (границы задаются в единицах исходного поля)"))
         time_row = QHBoxLayout()
         self.time_column = QComboBox()
         self.time_column.addItem("Не фильтровать по времени", None)
         numeric_fields = [
             str(column) for column in frame.select_dtypes(include="number").columns
         ]
-        for column in numeric_fields:
+        time_candidates = [
+            column for column in numeric_fields
+            if column.strip().lower() in {"time", "time_s", "time (s)", "simulation time", "t"}
+            or "time" in column.strip().lower()
+        ]
+        for column in time_candidates:
             self.time_column.addItem(column, column)
         detected_time = time_column(frame)
         if detected_time:
