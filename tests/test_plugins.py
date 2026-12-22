@@ -111,3 +111,17 @@ def test_tools_without_availability_callback_are_enabled():
     )
     registry.register(spec)
     assert registry.availability(spec, None) == (True, "")
+
+
+
+def test_builtin_registry_separates_generic_distribution_from_dem_granulometry():
+    from rocky_advanced.ui.analysis_tools_page import _register_builtin_tools
+
+    registry = AnalysisToolRegistry()
+    _register_builtin_tools(registry)
+    generic = registry.get("numeric-distribution")
+    dem = registry.get("particle-size-distribution")
+    assert generic.category == "General"
+    assert dem.category == "Rocky DEM"
+    assert "любого числового поля" in generic.description
+    assert "размеров частиц" in dem.description
