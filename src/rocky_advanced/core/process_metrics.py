@@ -47,8 +47,13 @@ def particle_plane_crossings(
         raise KeyError(mass_col)
     if particle_mass_kg is not None and (not np.isfinite(particle_mass_kg) or particle_mass_kg < 0):
         raise ValueError("particle_mass_kg must be finite and non-negative")
-    if length_unit_to_m <= 0 or time_unit_to_s <= 0:
-        raise ValueError("Unit conversion factors must be positive")
+    if (
+        not np.isfinite(length_unit_to_m)
+        or not np.isfinite(time_unit_to_s)
+        or length_unit_to_m <= 0
+        or time_unit_to_s <= 0
+    ):
+        raise ValueError("Unit conversion factors must be finite and positive")
 
     origin = np.asarray(plane_point, dtype=float)
     if origin.shape != (3,) or not np.isfinite(origin).all():
@@ -260,8 +265,19 @@ def segregation_profile(
         })
     profile = pd.DataFrame(records)
     populated = profile["mean_diameter"].dropna().to_numpy(dtype=float)
-    global_mean = float(data["diameter"].mean())
-    index_pct = float(populated.std(ddof=0) / global_mean * 100.0) if len(populated) and global_mean else float("nan")
+    if weights_col is None:
+        global_mean = float(data["diameter"].mean())
+    else:
+        total_weight = float(data["weight"].sum())
+        global_mean = (
+            float(np.average(data["diameter"].to_numpy(dtype=float), weights=data["weight"].to_numpy(dtype=float)))
+            if total_weight > 0 else float("nan")
+        )
+    index_pct = (
+        float(populated.std(ddof=0) / global_mean * 100.0)
+        if len(populated) and np.isfinite(global_mean) and global_mean > 0
+        else float("nan")
+    )
     metrics = {
         "particles": int(len(data)),
         "populated_bins": int(len(populated)),
