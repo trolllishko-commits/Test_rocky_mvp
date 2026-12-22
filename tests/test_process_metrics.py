@@ -45,7 +45,7 @@ def test_residence_time_pairs_inlet_with_later_outlet():
         "id": [1, 2], "time_s": [1.0, 2.0], "direction": [1, 1]
     })
     outlet = pd.DataFrame({
-        "id": [1, 2], "time_s": [4.0, 7.0], "direction": [1, 1]
+        "id": [1, 1, 2], "time_s": [0.5, 4.0, 7.0], "direction": [1, 1, 1]
     })
     result = residence_times(inlet, outlet, "id")
     assert result["residence_time_s"].tolist() == pytest.approx([3.0, 5.0])
@@ -74,3 +74,11 @@ def test_plane_crossings_requires_exactly_one_mass_input():
             frame, "id", "t", "x", "y", "z",
             plane_point=(0, 0, 0), plane_normal=(1, 0, 0),
         )
+
+
+
+def test_segregation_profile_handles_constant_positions():
+    frame = pd.DataFrame({"x": np.ones(10), "d": np.linspace(0.001, 0.002, 10)})
+    profile, metrics = segregation_profile(frame, "x", "d", bins=10)
+    assert len(profile) == 1
+    assert metrics["populated_bins"] == 1
