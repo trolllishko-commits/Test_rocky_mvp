@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from rocky_advanced.core.analysis import numeric_summary, time_column
+from rocky_advanced.core.profiling import dataset_profile_summary, profile_frame
 from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
 from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame, evaluate_expression
 from rocky_advanced.core.demo_data import create_demo_datasets
@@ -132,28 +133,44 @@ class OverviewPage(QWidget):
         self.values[1].setText(f"{len(frame.columns):,}")
         self.values[2].setText(f"{int(frame.isna().sum().sum()):,}")
         self.values[3].setText(f"{len(numeric.columns):,}")
-        memory_mb = float(frame.memory_usage(index=True, deep=True).sum()) / (1024 ** 2)
+        summary = dataset_profile_summary(frame)
         self.summary.setText(
             f"Набор: {name}\n"
-            f"Объём в памяти: {memory_mb:.2f} MiB. "
-            f"Строк с полностью пустыми значениями: {int(frame.isna().all(axis=1).sum()):,}."
+            f"Объём в памяти: {summary['memory_mib']:.2f} MiB. "
+            f"Пропущенные ячейки: {summary['missing_cells']:,} "
+            f"({summary['missing_pct']:.2f}%). "
+            f"Повторяющиеся строки: {summary['duplicate_rows']:,} "
+            f"({summary['duplicate_rows_pct']:.2f}%). "
+            f"Числовые поля: {summary['numeric_columns']:,}; "
+            f"категориальные: {summary['categorical_columns']:,}."
         )
-        records = []
-        for column in frame.columns:
-            series = frame[column]
-            numeric_values = pd.to_numeric(series, errors="coerce")
-            is_numeric = pd.api.types.is_numeric_dtype(series)
-            records.append({
-                "Поле": str(column),
-                "Тип": str(series.dtype),
-                "Единица": "не указана",
-                "Происхождение": "исходный набор",
-                "Заполнено": int(series.notna().sum()),
-                "Пропуски": int(series.isna().sum()),
-                "Минимум": numeric_values.min() if is_numeric else "",
-                "Максимум": numeric_values.max() if is_numeric else "",
-            })
-        self.model.set_frame(pd.DataFrame(records))
+        field_profile = profile_frame(frame).rename(columns={
+            "field": "Поле",
+            "dtype": "Тип",
+            "kind": "Класс",
+            "rows": "Строк",
+            "valid": "Заполнено",
+            "missing": "Пропуски",
+            "missing_pct": "Пропуски, %",
+            "unique": "Уникальных",
+            "unique_pct": "Уникальных, %",
+            "memory_bytes": "Память, байт",
+            "finite": "Конечных",
+            "non_finite": "NaN/Inf",
+            "min": "Минимум",
+            "p01": "P01",
+            "q25": "P25",
+            "mean": "Среднее",
+            "std": "СКО",
+            "median": "Медиана",
+            "q75": "P75",
+            "p99": "P99",
+            "max": "Максимум",
+            "top": "Частое значение",
+            "top_count": "Частое значение, n",
+            "sample": "Примеры",
+        })
+        self.model.set_frame(field_profile)
 
 
 class AnalysisToolsPage(QWidget):
