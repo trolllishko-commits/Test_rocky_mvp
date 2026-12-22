@@ -15,7 +15,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Workspace sessions:** save/reopen source links, per-dataset Pipelines, active dataset, time selection, selected workspace tab, and panel layout in a portable JSON-based session file.
 - **Background import:** several files can be selected at once; CSV and Parquet are read in chunks on a worker thread with progress messages and cancellation. The final dataset is currently materialized in memory; lazy querying is a later milestone.
 - **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
-- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, and bounded rendering.
+- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, bounded rendering, and semi-transparent STL equipment geometry overlay.
 - **Data profiling:** global duplicate/missing-cell rates, memory footprint and per-field summaries including data type, uniqueness, finite values, quantiles and frequent categories.
 - **Spatial selections:** reusable box, sphere, finite cylinder, and plane half-space ROIs with JSON presets and selected-row export.
 - **Plots (center):** generic XY plots from any numeric fields.
@@ -36,7 +36,7 @@ Supported tabular inputs:
 - Feather
 - Rocky bridge export directory (recursive CSV import plus manifest.json)
 
-The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots; CAD geometry rendering, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
+The 3D renderer reads three numeric coordinate columns and can color points by a numeric or categorical property. It can overlay binary or ASCII STL surface geometry; because STL does not encode reliable physical units, its scale relative to particle coordinates is entered explicitly. Spatial units are never inferred from field names; kinematic, signal, and flow calculations require an explicit unit choice. The current viewport displays particle/point snapshots with an STL surface overlay. CAD assemblies, other mesh formats, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
 
 ## Pipeline filters and Calculator
 
@@ -98,7 +98,7 @@ GitHub Actions runs tests and builds RockyDEMAdvanced.exe as the RockyDEMAdvance
 ## Roadmap
 
 1. **Data adapters:** robust Rocky entities, particle snapshots, contacts, Grid Functions, units and provenance; import from other DEM/CFD/FEA result formats.
-2. **Spatial exploration:** CAD/STL geometry, clipping planes, ROI selections, picking, coordinate probing and contact visualization.
+2. **Spatial exploration:** CAD assemblies and additional mesh formats, clipping planes, interactive ROI selection, picking, coordinate probing and contact visualization.
 3. **Pipeline modifiers:** derived properties, spatial selections, temporal statistics, binning, query groups, reusable export presets, and batch processing.
 4. **Visualization:** multi-view layouts, color maps and legends, vector/glyph display, animation export, annotations, and publication-quality plots.
 5. **Data scale:** lazy/chunked readers, background workers, progress/cancellation, memory monitoring, and benchmarks on large transient datasets.
