@@ -170,7 +170,7 @@ class FlowAnalysisPage(QWidget):
             return
         preferred = (
             (self.id_col, ("particle_id", "particle id", "id")),
-            (self.time_col, ("time_s", "time", "time (s)", "t")),
+            (self.time_col, ("time_s", "time", "time (s)", "time_step", "timestep", "time step", "t")),
             (self.x_col, ("x", "coordinate : x", "coordinate_x")),
             (self.y_col, ("y", "coordinate : y", "coordinate_y")),
             (self.z_col, ("z", "coordinate : z", "coordinate_z")),
