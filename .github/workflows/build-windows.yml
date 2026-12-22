@@ -18,6 +18,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -e .
+      - name: Run automated tests
+        run: python -m pytest -q
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onefile --windowed --name RockyDEMAdvanced --paths src --collect-all pyqtgraph src/rocky_advanced/app.py
       - uses: actions/upload-artifact@v4
