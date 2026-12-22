@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from rocky_advanced.core.analysis import numeric_summary, time_column
 from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
-from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame
+from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame, evaluate_expression
 from rocky_advanced.core.export_presets import export_with_preset
 from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
 from rocky_advanced.ui.export_dialog import ExportDialog
@@ -286,6 +286,28 @@ class MainWindow(QMainWindow):
         self.filter_help.setWordWrap(True)
         self.filter_help.setStyleSheet("color:#94a3b8;font-size:9pt")
         pipeline_layout.addWidget(self.filter_help)
+
+        calculator_title = QLabel("Calculator — производные поля")
+        calculator_title.setStyleSheet("font-weight:600;padding-top:8px")
+        pipeline_layout.addWidget(calculator_title)
+        self.derived_name = QLineEdit()
+        self.derived_name.setPlaceholderText("Имя нового поля, например speed")
+        pipeline_layout.addWidget(self.derived_name)
+        self.derived_expression = QLineEdit()
+        self.derived_expression.setPlaceholderText("sqrt(vx**2 + vy**2)")
+        pipeline_layout.addWidget(self.derived_expression)
+        self.calculator_help = QLabel(
+            "Функции: abs, sqrt, log, log10, exp, sin, cos, tan, hypot, "
+            "minimum, maximum, clip, isfinite. Для названий с пробелами: "
+            "col('Coordinate : X'). Новое поле не изменяет исходный набор."
+        )
+        self.calculator_help.setWordWrap(True)
+        self.calculator_help.setStyleSheet("color:#94a3b8;font-size:9pt")
+        pipeline_layout.addWidget(self.calculator_help)
+        calculate_field = QPushButton("Вычислить поле")
+        calculate_field.clicked.connect(self.add_derived_field)
+        pipeline_layout.addWidget(calculate_field)
+
         filter_buttons = QHBoxLayout()
         add_filter = QPushButton("Добавить фильтр")
         add_filter.clicked.connect(self.add_filter)
@@ -527,14 +549,42 @@ class MainWindow(QMainWindow):
         if not expression:
             return
         try:
-            # Validate against original input before committing the step.
-            filter_frame(self.datasets[self.active_dataset], expression)
+            # Validate against the current pipeline result. This lets filters
+            # refer to fields derived by earlier Calculator steps.
+            current = self._active_pipeline().apply(self.datasets[self.active_dataset])
+            filter_frame(current, expression)
             self._active_pipeline().add_filter(expression)
             self.filter_expression.clear()
             self._refresh_dataset_workspace()
             self.statusBar().showMessage(f"Добавлен фильтр: {expression}")
         except FilterExpressionError as exc:
             QMessageBox.warning(self, "Ошибка фильтра", str(exc))
+
+    def add_derived_field(self) -> None:
+        if self.active_dataset is None:
+            QMessageBox.information(self, "Нет набора данных", "Сначала импортируйте данные.")
+            return
+        output_name = self.derived_name.text().strip()
+        expression = self.derived_expression.text().strip()
+        if not output_name or not expression:
+            QMessageBox.information(
+                self, "Calculator", "Введите имя нового поля и математическое выражение."
+            )
+            return
+        try:
+            current = self._active_pipeline().apply(self.datasets[self.active_dataset])
+            if output_name in current.columns:
+                raise ValueError(f"Поле уже существует: {output_name}")
+            evaluate_expression(current, expression)
+            self._active_pipeline().add_derived_field(output_name, expression)
+            self.derived_name.clear()
+            self.derived_expression.clear()
+            self._refresh_dataset_workspace()
+            self.statusBar().showMessage(f"Добавлено производное поле: {output_name}")
+        except (FilterExpressionError, ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Ошибка Calculator", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка Calculator", str(exc))
 
     def remove_filter(self) -> None:
         item = self.pipeline_tree.currentItem()
