@@ -6,27 +6,19 @@ The application does not run DEM simulations and does not modify the source Rock
 
 ## Workspace
 
-The UI follows established engineering post-processing patterns from EDEM Analyst, OVITO, ParaView, Tecplot, and EnSight:
+The central workspace is organized into five persistent engineering areas:
 
-- **Project Explorer (left):** loaded datasets and sources.
-- **Pipeline (left):** ordered, non-destructive filters and Calculator-derived fields that can be enabled, disabled, removed, saved as a recipe, and reused.
-- **Quick command search:** common actions and workspace panels are searchable with Ctrl+K or Ctrl+Space.
-- **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
-- **Workspace sessions:** save/reopen source links, per-dataset Pipelines, active dataset, time selection, selected workspace tab, and panel layout in a portable JSON-based session file.
-- **Background import:** several files can be selected at once; CSV and Parquet are read in chunks on a worker thread with progress messages and cancellation. The final dataset is currently materialized in memory; lazy querying is a later milestone.
-- **Generic plots:** display multiple numeric fields from the active run against one shared time or coordinate axis.
-- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, bounded rendering, and semi-transparent STL equipment geometry overlay.
-- **Data profiling:** global duplicate/missing-cell rates, memory footprint and per-field summaries including data type, uniqueness, finite values, quantiles and frequent categories.
-- **Spatial selections:** reusable box, sphere, finite cylinder, and plane half-space ROIs with JSON presets and selected-row export.
-- **Plots (center):** generic XY plots from any numeric fields.
-- **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
-- **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
-- **Time Controller (bottom):** select the time field explicitly and navigate/play back unique saved values. A conventional time column is preselected only when its name is recognized.
-- **Analysis extensions:** built-in tools and third-party Python entry points are hosted separately from the core workspace; tools can declare data prerequisites and report when a dataset is incompatible.
-- **Generic numeric distributions:** histogram any numeric field, including negative values, with optional weighting by another numeric field. Particle-size granulometry is kept as a separate DEM-specific extension.
-- **Generic time-series analysis:** time-domain statistics and one-sided FFT for any selected numeric field, with explicit time/signal labels and sampling-uniformity checks. The mechanics-focused vibration analysis remains a separate engineering extension.
+1. **Dashboard / Overview:** dataset health, row count, distinct particle IDs and time-step range when the corresponding fields are present; a Particles Count curve is shown only when a particle identifier and time field are available. Missing metadata is reported as unavailable rather than replaced with assumed values.
+2. **Particle Analysis:** 3D point-cloud view with numeric/categorical coloring and point-size mapping, ID-based trajectory/kinematics analysis, generic distributions, particle-size distributions, and reusable spatial selections.
+3. **Contacts & Forces:** statistics for exported contact snapshots, including coordination numbers and histograms for available normal/tangential force and overlap fields. Spatial contact-network rendering and Force Chains are not implemented yet; they require validated contact-pair identifiers, contact positions and vector forces.
+4. **Boundary Interaction:** a first boundary-contact summary grouped by an explicit wall/boundary identifier, with mean and maximum force when suitable exported fields exist. Surface heatmaps, validated wear reconstruction, impulses and integrated force/moment histories remain planned and require face mapping, geometry, time-resolved force vectors and application points.
+5. **Statistics & Plots:** multi-curve XY plots, plane-crossing mass-flow and residence-time analysis, time-series statistics/FFT, vibration analysis, and third-party extensions. The current virtual measurement tool supports control planes; arbitrary virtual volumes and Eulerian grid averaging are further development stages.
 
-Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view. Workspace sessions store links to source files/folders (not copies of the data), per-dataset pipelines, and window layout. Source files must remain available at their recorded paths when reopening a session.
+The Project Explorer, non-destructive Pipeline, contextual Properties, Data Inspector, and Time Controller remain available alongside the five tabs. Pipeline recipes, export presets and workspace sessions are reusable. Source tables are not modified by analysis.
+
+## Performance and data scale
+
+CSV and Parquet imports are chunk-aware and cancellable, but the resulting DataFrame is currently materialized in memory. The 3D point-cloud renderer bounds the number of displayed points; this visual limit does not reduce the data used by numeric analysis. Lazy/out-of-core access across millions of particles and very long transient histories is not yet complete and must be benchmarked before production-scale claims.
 
 ## Data import
 

@@ -43,6 +43,14 @@ from rocky_advanced.core.demo_data import create_demo_datasets
 from rocky_advanced.core.workspace_session import save_workspace_session, load_workspace_session
 from rocky_advanced.core.export_presets import export_with_preset
 from rocky_advanced.ui.analysis_tools_page import AnalysisToolsPage
+from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
+from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
+from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
+from rocky_advanced.ui.distribution_page import DistributionPage
+from rocky_advanced.ui.granulometry_page import GranulometryPage
+from rocky_advanced.ui.signal_analysis_page import SignalAnalysisPage
+from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
+from rocky_advanced.ui.boundary_interaction_page import BoundaryInteractionPage
 from rocky_advanced.ui.export_dialog import ExportDialog
 from rocky_advanced.ui.data_model import DataFrameTableModel
 from rocky_advanced.ui.plot_page import PlotPage
@@ -84,86 +92,206 @@ QSlider::handle:horizontal {
 
 
 class OverviewPage(QWidget):
-    """Dataset summary and data quality at a glance."""
+    """Simulation dashboard with explicit handling of unavailable metadata."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame: pd.DataFrame | None = None
         root = QVBoxLayout(self)
         self.cards = QHBoxLayout()
+        self.card_titles = []
         self.values = []
-        for title in ("Строки", "Столбцы", "Пропуски", "Числовые поля"):
+        for title in ("Записей", "Частиц с ID", "Шагов времени", "Диапазон времени"):
             card = QFrame()
             card.setObjectName("metric")
-            layout = QVBoxLayout(card)
+            card_layout = QVBoxLayout(card)
             label = QLabel(title)
             label.setStyleSheet("color:#94a3b8")
             value = QLabel("—")
-            value.setStyleSheet("font-size:21pt;font-weight:650")
-            layout.addWidget(label)
-            layout.addWidget(value)
+            value.setStyleSheet("font-size:20pt;font-weight:650")
+            card_layout.addWidget(label)
+            card_layout.addWidget(value)
             self.cards.addWidget(card)
+            self.card_titles.append(label)
             self.values.append(value)
         root.addLayout(self.cards)
+
         self.summary = QLabel("Откройте расчёт или импортируйте набор данных.")
         self.summary.setWordWrap(True)
-        self.summary.setStyleSheet("font-size:12pt;padding:12px")
+        self.summary.setStyleSheet("font-size:11pt;padding:8px")
         root.addWidget(self.summary)
+
+        self.count_plot = pg.PlotWidget()
+        self.count_plot.setBackground("#111827")
+        self.count_plot.showGrid(x=True, y=True, alpha=0.25)
+        self.count_plot.setMinimumHeight(190)
+        self.count_plot.setTitle("Particles Count — ожидаются ID частиц и поле времени")
+        root.addWidget(self.count_plot, 1)
+
+        self.diagnostics = QLabel(
+            "Диагностика: для проверки выхода частиц за домен нужны границы расчётной области; "
+            "для выявления аномальных скоростей нужен заданный пользователем порог."
+        )
+        self.diagnostics.setWordWrap(True)
+        self.diagnostics.setStyleSheet("color:#fbbf24;padding:8px;background:#282c35;border-radius:6px")
+        root.addWidget(self.diagnostics)
+
         self.fields = QTableView()
         self.model = DataFrameTableModel()
         self.fields.setModel(self.model)
-        root.addWidget(QLabel("Состав набора данных"), 0)
+        root.addWidget(QLabel("Профиль полей набора данных"), 0)
         root.addWidget(self.fields, 1)
 
-    def set_frame(self, frame: pd.DataFrame | None, name: str = "") -> None:
+    @staticmethod
+    def _find_column(frame: pd.DataFrame, aliases: tuple[str, ...]) -> str | None:
+        lookup = {str(column).strip().lower(): str(column) for column in frame.columns}
+        for alias in aliases:
+            if alias in lookup:
+                return lookup[alias]
+        return None
+
+    @staticmethod
+    def _display_meta(value) -> str:
+        if isinstance(value, (list, tuple, set)):
+            return ", ".join(str(item) for item in list(value)[:8])
+        if isinstance(value, dict):
+            return ", ".join(f"{key}: {val}" for key, val in list(value.items())[:8])
+        return str(value)
+
+    def set_frame(
+        self,
+        frame: pd.DataFrame | None,
+        name: str = "",
+        descriptor: dict | None = None,
+        manifest: dict | None = None,
+    ) -> None:
         self.frame = frame
         if frame is None:
             for value in self.values:
                 value.setText("—")
             self.summary.setText("Откройте расчёт или импортируйте набор данных.")
+            self.diagnostics.setText("Диагностика недоступна: набор данных не выбран.")
+            self.count_plot.clear()
             self.model.set_frame(None)
             return
-        numeric = frame.select_dtypes(include="number")
-        self.values[0].setText(f"{len(frame):,}")
-        self.values[1].setText(f"{len(frame.columns):,}")
-        self.values[2].setText(f"{int(frame.isna().sum().sum()):,}")
-        self.values[3].setText(f"{len(numeric.columns):,}")
-        summary = dataset_profile_summary(frame)
-        self.summary.setText(
-            f"Набор: {name}\n"
-            f"Объём в памяти: {summary['memory_mib']:.2f} MiB. "
-            f"Пропущенные ячейки: {summary['missing_cells']:,} "
-            f"({summary['missing_pct']:.2f}%). "
-            f"Повторяющиеся строки: {summary['duplicate_rows']:,} "
-            f"({summary['duplicate_rows_pct']:.2f}%). "
-            f"Числовые поля: {summary['numeric_columns']:,}; "
-            f"категориальные: {summary['categorical_columns']:,}."
+
+        descriptor = descriptor or {}
+        manifest = manifest or {}
+        profile = dataset_profile_summary(frame)
+        id_column = self._find_column(
+            frame, ("particle_id", "particle id", "particleid", "particle id 1")
         )
+        time_name = time_column(frame)
+        time_values = (
+            pd.to_numeric(frame[time_name], errors="coerce").dropna()
+            if time_name and time_name in frame.columns else pd.Series(dtype=float)
+        )
+        unique_times = time_values.nunique()
+        unique_particles = frame[id_column].nunique(dropna=True) if id_column else None
+
+        self.values[0].setText(f"{len(frame):,}")
+        self.values[1].setText(f"{unique_particles:,}" if unique_particles is not None else "—")
+        self.values[2].setText(f"{unique_times:,}" if time_name else "—")
+        self.values[3].setText(
+            f"{time_values.min():.5g} … {time_values.max():.5g}" if len(time_values) else "—"
+        )
+        self.card_titles[3].setText(
+            f"Диапазон по {time_name} (исходные единицы)" if time_name
+            else "Временной диапазон (нет поля)"
+        )
+
+        self.count_plot.clear()
+        if time_name and id_column:
+            counts = (
+                frame[[time_name, id_column]]
+                .assign(_time=lambda data: pd.to_numeric(data[time_name], errors="coerce"))
+                .dropna(subset=["_time", id_column])
+                .groupby("_time", sort=True)[id_column]
+                .nunique()
+            )
+            self.count_plot.setTitle("Particles Count")
+            self.count_plot.setLabel("bottom", f"{time_name} (исходные единицы)")
+            self.count_plot.setLabel("left", "Уникальные ID частиц")
+            if len(counts):
+                x = counts.index.to_numpy(dtype=float)
+                y = counts.to_numpy(dtype=float)
+                if len(x) > 5000:
+                    take = np.linspace(0, len(x) - 1, 5000, dtype=int)
+                    x, y = x[take], y[take]
+                curve = self.count_plot.plot(x, y, pen=pg.mkPen("#60a5fa", width=2))
+                curve.setDownsampling(auto=True, method="peak")
+                curve.setClipToView(True)
+        elif time_name:
+            counts = pd.to_numeric(frame[time_name], errors="coerce").value_counts().sort_index()
+            self.count_plot.setTitle("Количество записей по времени (ID частиц не найден)")
+            self.count_plot.setLabel("bottom", f"{time_name} (исходные единицы)")
+            self.count_plot.setLabel("left", "Записей")
+            if len(counts):
+                x = counts.index.to_numpy(dtype=float)
+                y = counts.to_numpy(dtype=float)
+                if len(x) > 5000:
+                    take = np.linspace(0, len(x) - 1, 5000, dtype=int)
+                    x, y = x[take], y[take]
+                self.count_plot.plot(x, y, pen=pg.mkPen("#60a5fa", width=2))
+        else:
+            self.count_plot.setTitle("Particles Count — нет подтверждённой временной оси")
+
+        metadata = []
+        for key, label in (
+            ("study_name", "Study"), ("study", "Study"),
+            ("rocky_version", "Версия Rocky"), ("version", "Версия"),
+            ("completion_status", "Статус расчёта"), ("status", "Статус"),
+            ("contact_models", "Модели контактов"), ("materials", "Материалы"),
+        ):
+            if key in manifest and manifest[key] not in (None, "", [], {}):
+                metadata.append(f"{label}: {self._display_meta(manifest[key])}")
+        source = descriptor.get("source") or descriptor.get("source_path") or ""
+        summary_text = (
+            f"Набор: {name}. Источник: {source or 'не указан'}. "
+            f"Объём в памяти: {profile['memory_mib']:.2f} MiB. "
+            f"Пропущенные ячейки: {profile['missing_cells']:,} "
+            f"({profile['missing_pct']:.2f}%). "
+            f"Повторяющиеся строки: {profile['duplicate_rows']:,}. "
+            f"Числовые поля: {profile['numeric_columns']:,}; "
+            f"категориальные: {profile['categorical_columns']:,}."
+        )
+        summary_text += (
+            "\n" + "\n".join(metadata) if metadata else
+            "\nМетаданные Study, завершения расчёта, материалов и моделей контакта "
+            "не найдены в доступном манифесте."
+        )
+        self.summary.setText(summary_text)
+
+        speed_column = self._find_column(
+            frame, ("speed", "particle_speed", "velocity_magnitude", "velocity magnitude")
+        )
+        warnings = []
+        if not id_column:
+            warnings.append("устойчивый ID частиц не найден — Particle Count по частицам недоступен")
+        if time_name is None:
+            warnings.append("временная ось не распознана")
+        if profile["missing_cells"]:
+            warnings.append(f"есть пропущенные ячейки: {profile['missing_cells']:,}")
+        if speed_column:
+            speed = pd.to_numeric(frame[speed_column], errors="coerce")
+            finite = speed[np.isfinite(speed)]
+            if len(finite):
+                warnings.append(
+                    f"максимум {speed_column}: {finite.max():.6g} в исходных единицах; "
+                    "аномальность требует заданного порога"
+                )
+        warnings.append("выход за пределы домена не проверен: границы домена не подтверждены")
+        self.diagnostics.setText("Диагностика: " + "; ".join(warnings))
+
         field_profile = profile_frame(frame).rename(columns={
-            "field": "Поле",
-            "dtype": "Тип",
-            "kind": "Класс",
-            "rows": "Строк",
-            "valid": "Заполнено",
-            "missing": "Пропуски",
-            "missing_pct": "Пропуски, %",
-            "unique": "Уникальных",
-            "unique_pct": "Уникальных, %",
-            "memory_bytes": "Память, байт",
-            "finite": "Конечных",
-            "non_finite": "NaN/Inf",
-            "min": "Минимум",
-            "p01": "P01",
-            "q25": "P25",
-            "mean": "Среднее",
-            "std": "СКО",
-            "median": "Медиана",
-            "q75": "P75",
-            "p99": "P99",
-            "max": "Максимум",
-            "top": "Частое значение",
-            "top_count": "Частое значение, n",
-            "sample": "Примеры",
+            "field": "Поле", "dtype": "Тип", "kind": "Класс", "rows": "Строк",
+            "valid": "Заполнено", "missing": "Пропуски", "missing_pct": "Пропуски, %",
+            "unique": "Уникальных", "unique_pct": "Уникальных, %",
+            "memory_bytes": "Память, байт", "finite": "Конечных", "non_finite": "NaN/Inf",
+            "min": "Минимум", "p01": "P01", "q25": "P25", "mean": "Среднее",
+            "std": "СКО", "median": "Медиана", "q75": "P75", "p99": "P99",
+            "max": "Максимум", "top": "Частое значение",
+            "top_count": "Частое значение, n", "sample": "Примеры",
         })
         self.model.set_frame(field_profile)
 
@@ -240,17 +368,55 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(5, 5, 5, 2)
         self.workspace_tabs = QTabWidget()
 
-        self.spatial_view = SpatialView()
-        self.plot_page = PlotPage()
+        # Five primary work areas; the analysis widgets are grouped by purpose.
         self.overview_page = OverviewPage()
-        self.analysis_page = AnalysisToolsPage()
+        self.spatial_view = SpatialView()
+        self.particle_analysis_page = ParticleAnalysisPage()
+        self.distribution_page = DistributionPage()
+        self.granulometry_page = GranulometryPage()
+        self.spatial_selection_page = SpatialSelectionPage()
+        self.contact_analysis_page = ContactAnalysisPage()
+        self.boundary_interaction_page = BoundaryInteractionPage()
+        self.plot_page = PlotPage()
+        self.flow_analysis_page = FlowAnalysisPage()
+        self.signal_analysis_page = SignalAnalysisPage()
+        self.vibration_analysis_page = VibrationAnalysisPage()
+        self.analysis_page = AnalysisToolsPage(include_builtins=False)
 
-        self.workspace_tabs.addTab(self.spatial_view, "3D View")
-        self.workspace_tabs.addTab(self.plot_page, "Графики")
-        self.workspace_tabs.addTab(self.overview_page, "Обзор данных")
-        self.workspace_tabs.addTab(self.analysis_page, "Инструменты анализа")
+        self.particle_tabs = QTabWidget()
+        self.particle_tabs.addTab(self.spatial_view, "3D-сцена")
+        self.particle_tabs.addTab(self.particle_analysis_page, "Трекинг и кинематика")
+        self.particle_tabs.addTab(self.distribution_page, "Распределения")
+        self.particle_tabs.addTab(self.granulometry_page, "Гранулометрия")
+        self.particle_tabs.addTab(self.spatial_selection_page, "Пространственные выборки")
+
+        self.statistics_tabs = QTabWidget()
+        self.statistics_tabs.addTab(self.plot_page, "Графики")
+        self.statistics_tabs.addTab(self.flow_analysis_page, "Измерительные сечения и RTD")
+        self.statistics_tabs.addTab(self.signal_analysis_page, "Временные сигналы и FFT")
+        self.statistics_tabs.addTab(self.vibration_analysis_page, "Вибрационный анализ")
+        self.statistics_tabs.addTab(self.analysis_page, "Расширения")
+
+        self.eulerian_page = QWidget()
+        eulerian_layout = QVBoxLayout(self.eulerian_page)
+        eulerian_note = QLabel(
+            "Eulerian Statistics — следующий этап реализации. Для расчёта нужны координаты частиц, "
+            "выбранные скалярные/векторные поля, явное определение единиц и параметры регулярной сетки. "
+            "Текущая версия не создаёт непрерывные поля и не показывает неподтверждённые значения."
+        )
+        eulerian_note.setWordWrap(True)
+        eulerian_note.setStyleSheet("color:#fbbf24;padding:12px;background:#282c35;border-radius:6px")
+        eulerian_layout.addWidget(eulerian_note)
+        eulerian_layout.addStretch(1)
+        self.statistics_tabs.addTab(self.eulerian_page, "Eulerian Statistics (в разработке)")
+
+        self.workspace_tabs.addTab(self.overview_page, "Дашборд / Обзор")
+        self.workspace_tabs.addTab(self.particle_tabs, "Анализ частиц")
+        self.workspace_tabs.addTab(self.contact_analysis_page, "Контакты и силы")
+        self.workspace_tabs.addTab(self.boundary_interaction_page, "Взаимодействие с границами")
+        self.workspace_tabs.addTab(self.statistics_tabs, "Статистика и графики")
+
         layout.addWidget(self.workspace_tabs, 1)
-
         self.setCentralWidget(central)
 
     def _build_docks(self) -> None:
@@ -1034,8 +1200,22 @@ class MainWindow(QMainWindow):
             self.filtered_frame = raw.copy()
 
         self._refresh_pipeline_tree()
-        self.overview_page.set_frame(raw, self.active_dataset)
+        self.overview_page.set_frame(
+            raw,
+            self.active_dataset,
+            descriptor=self.dataset_descriptors.get(self.active_dataset or "", {}),
+            manifest=self.manifest,
+        )
+        self.particle_analysis_page.set_dataset(self.filtered_frame)
+        self.distribution_page.set_frame(self.filtered_frame)
+        self.granulometry_page.set_frame(self.filtered_frame)
+        self.spatial_selection_page.set_frame(self.filtered_frame)
+        self.contact_analysis_page.set_dataset(self.filtered_frame)
+        self.boundary_interaction_page.set_dataset(self.filtered_frame)
         self.plot_page.set_frame(self.filtered_frame)
+        self.flow_analysis_page.set_dataset(self.filtered_frame)
+        self.signal_analysis_page.set_frame(self.filtered_frame)
+        self.vibration_analysis_page.set_dataset(self.filtered_frame)
         self.analysis_page.set_frame(self.filtered_frame)
         self._refresh_properties(raw)
         self._refresh_timeline()
@@ -1174,7 +1354,16 @@ class MainWindow(QMainWindow):
     def _clear_workspace(self) -> None:
         self.filtered_frame = None
         self.spatial_view.set_frame(None)
+        self.particle_analysis_page.set_dataset(None)
+        self.distribution_page.set_frame(None)
+        self.granulometry_page.set_frame(None)
+        self.spatial_selection_page.set_frame(None)
+        self.contact_analysis_page.set_dataset(None)
+        self.boundary_interaction_page.set_dataset(None)
         self.plot_page.set_frame(None)
+        self.flow_analysis_page.set_dataset(None)
+        self.signal_analysis_page.set_frame(None)
+        self.vibration_analysis_page.set_dataset(None)
         self.overview_page.set_frame(None)
         self.analysis_page.set_frame(None)
         self.properties_model.set_frame(None)

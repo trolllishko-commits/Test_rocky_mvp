@@ -100,7 +100,13 @@ def _register_builtin_tools(registry: AnalysisToolRegistry) -> None:
 class AnalysisToolsPage(QWidget):
     """Plugin-host page for optional, independently registered analyses."""
 
-    def __init__(self, parent=None):
+    BUILTIN_TOOL_IDS = {
+        "spatial-selection", "numeric-distribution", "particle-size-distribution",
+        "time-series-analysis", "vibration-analysis", "particle-history",
+        "contact-statistics", "region-time-flow",
+    }
+
+    def __init__(self, parent=None, *, include_builtins: bool = True):
         super().__init__(parent)
         self.registry = AnalysisToolRegistry()
         _register_builtin_tools(self.registry)
@@ -125,6 +131,8 @@ class AnalysisToolsPage(QWidget):
         self.widgets: dict[str, QWidget] = {}
         self.tab_indexes: dict[str, int] = {}
         for spec in self.registry.tools():
+            if not include_builtins and spec.plugin_id in self.BUILTIN_TOOL_IDS:
+                continue
             try:
                 widget = spec.create_widget(self)
                 tab_label = f"{spec.category} · {spec.title}" if spec.category else spec.title
