@@ -103,3 +103,28 @@ def test_pipeline_recipe_roundtrip_preserves_calculated_fields():
     pipeline.add_derived_field("double_x", "x * 2")
     restored = DataPipeline.from_dict(pipeline.to_dict())
     assert restored.apply(frame)["double_x"].tolist() == [2.0, 4.0, 6.0]
+
+
+
+def test_calculator_rejects_text_arithmetic():
+    frame = pd.DataFrame({"material": ["Steel", "Aluminium"]})
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("bad", "material * 1000000")
+    with pytest.raises(FilterExpressionError, match="numeric operands"):
+        pipeline.apply(frame)
+
+
+def test_calculator_limits_power_exponent():
+    frame = pd.DataFrame({"x": [2.0, 3.0]})
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("bad", "x ** 1000")
+    with pytest.raises(FilterExpressionError, match="within ±16"):
+        pipeline.apply(frame)
+
+
+def test_calculator_limits_expression_complexity():
+    frame = pd.DataFrame({"x": [1.0]})
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("bad", " + ".join(["x"] * 250))
+    with pytest.raises(FilterExpressionError, match="too complex"):
+        pipeline.apply(frame)
