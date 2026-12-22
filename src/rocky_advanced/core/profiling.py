@@ -100,7 +100,10 @@ def profile_field(series: pd.Series) -> dict[str, Any]:
     if not counts.empty:
         result["top"] = str(counts.index[0])[:160]
         result["top_count"] = int(counts.iloc[0])
-    result["sample"] = [str(value)[:80] for value in present.astype("string").drop_duplicates().head(3)]
+    result["sample"] = " | ".join(
+        str(value)[:80]
+        for value in present.astype("string").drop_duplicates().head(3)
+    )
     return result
 
 
