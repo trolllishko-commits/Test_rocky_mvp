@@ -140,7 +140,7 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
     with open(target, "w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.writer(stream)
         writer.writerow([
-            "time_step_index", "time_s", "particle_index", "particle_id",
+            "time_step_index", "time", "particle_index", "particle_id",
             "x", "y", "z",
         ])
         for step_index in range(0, len(time_set), stride_t):
@@ -198,7 +198,7 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
     manifest["particle_snapshot_schema"] = {
         "coordinate_fields": ["x", "y", "z"],
         "coordinate_unit": "native model length unit; not converted; verify the source project unit system",
-        "time_field": "time_s",
+        "time_field": "time",
         "time_unit": "native simulation time unit; verify the source project unit system; blank if timestep value is unavailable",
         "particle_index_scope": "within one snapshot only; not a persistent particle identifier",
         "stable_particle_id_available": bool(id_attribute and id_missing_count == 0 and id_available_count > 0),
