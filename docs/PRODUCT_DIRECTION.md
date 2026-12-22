@@ -48,7 +48,7 @@ The primary workflow is:
 
 Analysis functions must be discoverable and modular. They should consume declared input fields, state their assumptions and units, and return a result table/curve plus metadata. A tool should be disabled or report missing prerequisites when required source data is absent.
 
-Examples of generally useful DEM tools include particle tracking, contact statistics, size distributions, residence-time analysis, and mixing/segregation measures. Domain-specific workflows (for example, screen partition curves) belong in optional extensions, not in the default application navigation.
+Examples of generally useful DEM tools include particle tracking, contact statistics, size distributions, residence-time analysis, and mixing/segregation measures. Domain-specific classification, equipment-specific performance metrics, and coupled-physics workflows belong in optional extensions, not in the default application navigation.
 
 ### Data integrity and performance requirements
 
