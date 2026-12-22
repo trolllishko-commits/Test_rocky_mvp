@@ -137,6 +137,8 @@ class OverviewPage(QWidget):
             records.append({
                 "Поле": str(column),
                 "Тип": str(series.dtype),
+                "Единица": "не указана",
+                "Происхождение": "исходный набор",
                 "Заполнено": int(series.notna().sum()),
                 "Пропуски": int(series.isna().sum()),
                 "Минимум": numeric_values.min() if is_numeric else "",
@@ -642,7 +644,9 @@ class MainWindow(QMainWindow):
             f"{self.active_dataset}\n"
             f"Источник: {source}\n"
             f"Исходных строк: {len(frame):,}\n"
-            f"После Pipeline: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,}"
+            f"После Pipeline: {len(self.filtered_frame) if self.filtered_frame is not None else 0:,}\n"
+            "Единицы не восстанавливаются по названию поля; они показываются только если "
+            "переданы источником данных."
         )
         records = []
         for column in frame.columns:
@@ -652,6 +656,8 @@ class MainWindow(QMainWindow):
             records.append({
                 "Поле": str(column),
                 "Тип": str(series.dtype),
+                "Единица": "не указана",
+                "Происхождение": "исходный набор",
                 "Заполнено": int(series.notna().sum()),
                 "Пропуски": int(series.isna().sum()),
                 "Минимум": numeric.min() if is_numeric and numeric.notna().any() else "",
