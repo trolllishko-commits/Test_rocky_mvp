@@ -64,7 +64,7 @@ A workspace session is a versioned JSON manifest. It stores source file/folder r
 - The application must never infer a stable particle ID from row order or snapshot index.
 - Contact and trajectory availability depends on what the simulation saved. The UI must explain missing prerequisites.
 - Avoid loading full transient histories into UI table widgets. Use bounded previews, column inspection, and chunked/lazy data access for large files.
-- Keep source-specific adapters separate from the analysis core. The first adapter is Rocky PrePost; CSV/Excel/Parquet remain generic exchange formats.
+- Keep source-specific adapters separate from the analysis core. The first adapter is Rocky PrePost; CSV/Excel/Parquet remain generic exchange formats. Its particle snapshot adapter exposes coordinates and runtime-available size/orientation properties without assuming a persistent particle ID.
 
 ## Current implementation focus
 
