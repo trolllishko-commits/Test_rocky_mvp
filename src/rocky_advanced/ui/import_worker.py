@@ -83,9 +83,12 @@ class ImportWorker(QRunnable):
                     "Не удалось импортировать ни одного набора данных."
                     + (f"\n{details}" if details else "")
                 )
+            datasets = [
+                {"name": name, "frame": frame, "source": sources.get(name, "")}
+                for name, frame in tables.items()
+            ]
             self.signals.finished.emit({
-                "tables": tables,
-                "sources": sources,
+                "datasets": datasets,
                 "manifest": manifest,
             })
         except ImportCancelled:
