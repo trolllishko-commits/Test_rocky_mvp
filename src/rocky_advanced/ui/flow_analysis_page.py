@@ -62,6 +62,15 @@ class FlowAnalysisPage(QWidget):
         self.diameter_col = QComboBox()
         self.mass_col = QComboBox()
         self.mass_col.addItem("Постоянная масса частицы", None)
+        self.mass_unit = QComboBox()
+        self.mass_unit.addItem("Выберите единицы массы…", None)
+        self.mass_unit.addItem("kg", 1.0)
+        self.mass_unit.addItem("g", 1e-3)
+        self.mass_unit.addItem("t", 1e3)
+        self.mass_unit.setEnabled(False)
+        self.mass_col.currentIndexChanged.connect(
+            lambda index: self.mass_unit.setEnabled(index > 0)
+        )
         self.axis = QComboBox()
         self.axis.addItems(["X", "Y", "Z"])
         self.direction = QComboBox()
@@ -82,10 +91,12 @@ class FlowAnalysisPage(QWidget):
         self.bin_width.setDecimals(6)
         self.bin_width.setValue(0.1)
         self.length_unit = QComboBox()
+        self.length_unit.addItem("Выберите единицы…", None)
         self.length_unit.addItem("m", 1.0)
         self.length_unit.addItem("mm", 1e-3)
         self.length_unit.addItem("cm", 1e-2)
         self.time_unit = QComboBox()
+        self.time_unit.addItem("Выберите единицы…", None)
         self.time_unit.addItem("s", 1.0)
         self.time_unit.addItem("ms", 1e-3)
         self.time_unit.addItem("min", 60.0)
@@ -96,7 +107,8 @@ class FlowAnalysisPage(QWidget):
         form.addRow("Координата Y", self.y_col)
         form.addRow("Координата Z", self.z_col)
         form.addRow("Диаметр (для сегрегации)", self.diameter_col)
-        form.addRow("Масса частицы (столбец, кг)", self.mass_col)
+        form.addRow("Масса частицы (столбец)", self.mass_col)
+        form.addRow("Единица массы столбца", self.mass_unit)
         form.addRow("Ось транспортирования", self.axis)
         form.addRow("Направление потока", self.direction)
         form.addRow("Положение сечения A", self.plane_a)
@@ -177,28 +189,47 @@ class FlowAnalysisPage(QWidget):
             QMessageBox.information(self, "Нет данных", "Сначала импортируйте snapshots частиц.")
             return
         try:
+            length_factor = self.length_unit.currentData()
+            time_factor = self.time_unit.currentData()
+            if length_factor is None or time_factor is None:
+                raise ValueError(
+                    "Укажите единицы координат и времени по настройкам исходной модели. "
+                    "Программа не определяет их автоматически по названию столбцов."
+                )
+            length_factor = float(length_factor)
+            time_factor = float(time_factor)
+            source_frame = self.dataset
+            mass_column = self.mass_col.currentText() if self.mass_col.currentIndex() > 0 else None
+            if mass_column is not None:
+                mass_factor = self.mass_unit.currentData()
+                if mass_factor is None:
+                    raise ValueError("Укажите единицу массы для выбранного столбца массы.")
+                source_frame = self.dataset.copy()
+                source_frame["_mass_kg"] = (
+                    pd.to_numeric(source_frame[mass_column], errors="coerce")
+                    * float(mass_factor)
+                )
             axis_index = {"X": 0, "Y": 1, "Z": 2}[self.axis.currentText()]
             normal = np.zeros(3, dtype=float)
             normal[axis_index] = 1.0
             point_a = np.zeros(3, dtype=float)
             point_b = np.zeros(3, dtype=float)
-            length_factor = float(self.length_unit.currentData())
             point_a[axis_index] = self.plane_a.value() * length_factor
             point_b[axis_index] = self.plane_b.value() * length_factor
             coordinates = (self.x_col.currentText(), self.y_col.currentText(), self.z_col.currentText())
             base_args = (
-                self.dataset, self.id_col.currentText(), self.time_col.currentText(),
+                source_frame, self.id_col.currentText(), self.time_col.currentText(),
                 *coordinates,
             )
             options = {
                 "plane_normal": normal,
-                "length_unit_to_m": float(self.length_unit.currentData()),
-                "time_unit_to_s": float(self.time_unit.currentData()),
+                "length_unit_to_m": length_factor,
+                "time_unit_to_s": time_factor,
                 "particle_mass_kg": self.particle_mass.value(),
             }
-            if self.mass_col.currentIndex() > 0:
+            if mass_column is not None:
                 options.pop("particle_mass_kg")
-                options["mass_col"] = self.mass_col.currentText()
+                options["mass_col"] = "_mass_kg"
             self.crossings_a = particle_plane_crossings(
                 *base_args, plane_point=point_a, **options
             )
