@@ -773,7 +773,12 @@ class MainWindow(QMainWindow):
                 return
             suffix = Path(path).suffix.lower()
             if not suffix:
-                path += ".csv"
+                if "Excel" in selected_filter:
+                    path += ".xlsx"
+                elif "Parquet" in selected_filter:
+                    path += ".parquet"
+                else:
+                    path += ".csv"
             export_with_preset(frame, path, preset)
             exported = preset.apply(frame)
             self.statusBar().showMessage(
