@@ -1,4 +1,4 @@
-"""Safe, non-destructive data filtering and pipeline steps."""
+"""Safe, non-destructive data filters and calculator steps."""
 from __future__ import annotations
 
 import ast
@@ -16,7 +16,9 @@ _ALLOWED_BINARY = {
     ast.Sub: lambda a, b: a - b,
     ast.Mult: lambda a, b: a * b,
     ast.Div: lambda a, b: a / b,
+    ast.FloorDiv: lambda a, b: a // b,
     ast.Mod: lambda a, b: a % b,
+    ast.Pow: lambda a, b: a ** b,
 }
 _ALLOWED_COMPARE = {
     ast.Eq: lambda a, b: a == b,
@@ -26,10 +28,32 @@ _ALLOWED_COMPARE = {
     ast.Gt: lambda a, b: a > b,
     ast.GtE: lambda a, b: a >= b,
 }
+_ALLOWED_FUNCTIONS = {
+    "abs": np.abs,
+    "sqrt": np.sqrt,
+    "log": np.log,
+    "log10": np.log10,
+    "exp": np.exp,
+    "sin": np.sin,
+    "cos": np.cos,
+    "tan": np.tan,
+    "arcsin": np.arcsin,
+    "arccos": np.arccos,
+    "arctan": np.arctan,
+    "sinh": np.sinh,
+    "cosh": np.cosh,
+    "tanh": np.tanh,
+    "minimum": np.minimum,
+    "maximum": np.maximum,
+    "hypot": np.hypot,
+    "clip": np.clip,
+    "isfinite": np.isfinite,
+    "isnan": np.isnan,
+}
 
 
 class FilterExpressionError(ValueError):
-    """Raised when a user filter is syntactically or semantically invalid."""
+    """Raised when a user expression is syntactically or semantically invalid."""
 
 
 def _as_mask(value: Any, index: pd.Index) -> pd.Series:
@@ -39,6 +63,9 @@ def _as_mask(value: Any, index: pd.Index) -> pd.Series:
         return value.fillna(False).astype(bool)
     if np.isscalar(value):
         return pd.Series(bool(value), index=index)
+    array = np.asarray(value)
+    if array.ndim == 1 and len(array) == len(index):
+        return pd.Series(array, index=index).fillna(False).astype(bool)
     raise FilterExpressionError("Filter expression must produce a boolean condition")
 
 
@@ -59,14 +86,25 @@ def _evaluate(node: ast.AST, frame: pd.DataFrame) -> Any:
             raise FilterExpressionError("Lists may contain only literal values")
         return values
     if isinstance(node, ast.Call):
-        if not isinstance(node.func, ast.Name) or node.func.id != "col":
-            raise FilterExpressionError("Only col('column name') is allowed as a function")
-        if node.keywords or len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
-            raise FilterExpressionError("Use col('exact column name')")
-        column = node.args[0].value
-        if not isinstance(column, str) or column not in frame.columns:
-            raise FilterExpressionError(f"Unknown column: {column}")
-        return frame[column]
+        if not isinstance(node.func, ast.Name) or node.keywords:
+            raise FilterExpressionError("Only approved mathematical functions are allowed")
+        if node.func.id == "col":
+            if len(node.args) != 1 or not isinstance(node.args[0], ast.Constant):
+                raise FilterExpressionError("Use col('exact column name')")
+            column = node.args[0].value
+            if not isinstance(column, str) or column not in frame.columns:
+                raise FilterExpressionError(f"Unknown column: {column}")
+            return frame[column]
+        function = _ALLOWED_FUNCTIONS.get(node.func.id)
+        if function is None:
+            raise FilterExpressionError(f"Function is not allowed: {node.func.id}")
+        arguments = [_evaluate(argument, frame) for argument in node.args]
+        try:
+            return function(*arguments)
+        except Exception as exc:
+            raise FilterExpressionError(
+                f"Could not evaluate {node.func.id}(): {exc}"
+            ) from exc
     if isinstance(node, ast.BinOp):
         operation = _ALLOWED_BINARY.get(type(node.op))
         if operation is None:
@@ -109,6 +147,35 @@ def _evaluate(node: ast.AST, frame: pd.DataFrame) -> Any:
     raise FilterExpressionError(f"Unsupported expression element: {type(node).__name__}")
 
 
+def evaluate_expression(frame: pd.DataFrame, expression: str) -> pd.Series:
+    """Evaluate an approved expression into a new column aligned to frame rows.
+
+    Examples:
+        sqrt(velocity_x**2 + velocity_y**2)
+        abs(col('Coordinate : X'))
+        maximum(temperature - 273.15, 0)
+    """
+    if not expression or not expression.strip():
+        raise FilterExpressionError("Expression cannot be empty")
+    try:
+        tree = ast.parse(expression, mode="eval")
+        value = _evaluate(tree, frame)
+        if isinstance(value, pd.Series):
+            if not value.index.equals(frame.index):
+                raise FilterExpressionError("Calculated field is not aligned with the source table")
+            return value.copy()
+        if np.isscalar(value):
+            return pd.Series(value, index=frame.index)
+        array = np.asarray(value)
+        if array.ndim != 1 or len(array) != len(frame):
+            raise FilterExpressionError("Calculated field must return one value per source row")
+        return pd.Series(array, index=frame.index)
+    except FilterExpressionError:
+        raise
+    except Exception as exc:
+        raise FilterExpressionError(str(exc)) from exc
+
+
 def filter_frame(frame: pd.DataFrame, expression: str) -> pd.DataFrame:
     """Return a filtered copy using a restricted expression language.
 
@@ -116,7 +183,10 @@ def filter_frame(frame: pd.DataFrame, expression: str) -> pd.DataFrame:
         diameter > 0.001 and velocity_x > 0.2
         col('Coordinate : X') >= 0
         material in ['Steel', 'Aluminium']
-    Python calls, attribute access, indexing, imports, and comprehensions are rejected.
+        isfinite(speed) and speed < 10
+
+    Python calls outside the approved math list, attribute access, indexing,
+    imports, and comprehensions are rejected.
     """
     if not expression or not expression.strip():
         return frame.copy()
@@ -136,18 +206,25 @@ class PipelineStep:
     expression: str
     enabled: bool = True
     label: str = ""
+    output_name: str | None = None
 
     def __post_init__(self) -> None:
-        if self.operation != "filter":
+        if self.operation not in {"filter", "derive"}:
             raise ValueError(f"Unsupported pipeline operation: {self.operation}")
         if not self.expression.strip():
             raise ValueError("Pipeline expression cannot be empty")
+        if self.operation == "derive" and not (self.output_name or "").strip():
+            raise ValueError("Derived fields require an output name")
         if not self.label:
-            self.label = self.expression
+            self.label = (
+                f"{self.output_name} = {self.expression}"
+                if self.operation == "derive"
+                else self.expression
+            )
 
 
 class DataPipeline:
-    """Small serializable non-destructive pipeline, initially supporting filters."""
+    """Serializable, non-destructive sequence of filters and derived fields."""
 
     def __init__(self, steps: list[PipelineStep] | None = None):
         self.steps = list(steps or [])
@@ -157,14 +234,33 @@ class DataPipeline:
         self.steps.append(step)
         return step
 
+    def add_derived_field(
+        self, output_name: str, expression: str, label: str = ""
+    ) -> PipelineStep:
+        step = PipelineStep(
+            "derive", expression, True, label, output_name=output_name
+        )
+        self.steps.append(step)
+        return step
+
     def remove_step(self, index: int) -> None:
         del self.steps[index]
 
     def apply(self, frame: pd.DataFrame) -> pd.DataFrame:
         result = frame.copy()
         for step in self.steps:
-            if step.enabled and step.operation == "filter":
+            if not step.enabled:
+                continue
+            if step.operation == "filter":
                 result = filter_frame(result, step.expression)
+            elif step.operation == "derive":
+                if step.output_name in result.columns:
+                    raise FilterExpressionError(
+                        f"Derived field already exists: {step.output_name}"
+                    )
+                result[step.output_name] = evaluate_expression(
+                    result, step.expression
+                )
         return result
 
     def to_dict(self) -> dict[str, Any]:
