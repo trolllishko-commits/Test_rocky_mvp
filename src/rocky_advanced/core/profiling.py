@@ -147,7 +147,7 @@ def dataset_profile_summary(frame: pd.DataFrame) -> dict[str, Any]:
         "categorical_columns": int(sum(
             pd.api.types.is_object_dtype(dtype)
             or pd.api.types.is_string_dtype(dtype)
-            or pd.api.types.is_categorical_dtype(dtype)
+            or isinstance(dtype, pd.CategoricalDtype)
             for dtype in frame.dtypes
         )),
     }
