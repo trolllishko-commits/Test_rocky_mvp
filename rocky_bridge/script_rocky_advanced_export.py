@@ -389,12 +389,36 @@ def _export_contact_grid_function_arrays(contact_data, study, out_dir, manifest)
 def main():
     if "app" not in globals():
         raise RuntimeError("Run this script from the Rocky PrePost Scripts panel")
-    study = app.GetStudy()
-    out_dir = os.path.join(os.path.expanduser("~"), "Rocky_Advanced_Export")
+    project = app.GetProject()
+    if project is None:
+        raise RuntimeError("No Rocky project is currently open")
+
+    project_filename = project.GetProjectFilename()
+    if not project_filename:
+        raise RuntimeError(
+            "The Rocky project has not been saved yet. "
+            "Save the project first so the export folder can be created beside the .rocky file."
+        )
+
+    # GetProjectFilename() returns the active project's filename. Resolve it
+    # before creating the export directory so output is independent of the
+    # user's home directory and the script's own location.
+    project_filename = os.path.abspath(os.path.expanduser(str(project_filename)))
+    project_dir = os.path.dirname(project_filename)
+    if not os.path.isdir(project_dir):
+        raise RuntimeError(
+            "Could not locate the Rocky project directory: %s" % project_dir
+        )
+
+    out_dir = os.path.join(project_dir, "Rocky_Advanced_Export")
     os.makedirs(out_dir, exist_ok=True)
+
+    study = project.GetStudy()
     manifest = {
         "application": "Ansys Rocky DEM",
         "target_release": "2025 R1 SP00",
+        "source_project": project_filename,
+        "export_directory": out_dir,
         "exported_at": datetime.now().isoformat(),
         "mode": "read_only",
         "files": [],
@@ -446,6 +470,7 @@ def main():
         "Particle grid-function array export is opt-in via EXPORT_GRID_FUNCTION_ARRAYS.",
         "Contact grid-function export is opt-in via EXPORT_CONTACT_GRID_FUNCTION_ARRAYS; available arrays are only exported when the requested properties were saved.",
         "Contact histories depend on contact-data collection settings in the source Rocky study.",
+        "Export folder is created beside the saved .rocky project file as Rocky_Advanced_Export.",
         "The bridge is read-only and does not modify the Rocky project or simulation results.",
     ]
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as stream:
