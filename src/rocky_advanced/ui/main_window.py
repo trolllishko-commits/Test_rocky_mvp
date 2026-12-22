@@ -494,6 +494,7 @@ class MainWindow(QMainWindow):
         if name not in self.datasets:
             return
         self.active_dataset = name
+        self.current_time_index = 0
         self._refresh_project_tree()
         self._refresh_dataset_workspace()
 
