@@ -1,78 +1,96 @@
-# Rocky DEM Advanced — Engineering Post-Processing
+# Rocky DEM Advanced — Universal Simulation Post-Processing
 
-Windows desktop-платформа инженерного постпроцессинга результатов Ansys Rocky DEM 2025 R1 SP00. Приложение не запускает DEM-расчёты и не изменяет исходные проекты Rocky: обмен с Rocky выполняется отдельным read-only PrePost bridge, запускаемым из панели PrePost Scripts.
+Windows desktop environment for exploring, filtering, visualizing, comparing, and post-processing simulation results. The first native data adapter targets Ansys Rocky DEM 2025 R1 SP00; the desktop analysis core is designed to work with general tabular and particle datasets.
 
-## Основные разделы
+The application does not run DEM simulations and does not modify the source Rocky project. Rocky integration is performed by a read-only PrePost bridge that exports results to files.
 
-- **Обзор данных:** импорт CSV, XLSX, Parquet, Feather и папки экспорта Rocky; выбор активного набора, просмотр таблиц, временные ряды и описательная статистика.
-- **Гранулометрия:** распределение размеров частиц.
-- **Смешивание:** коэффициент вариации по выборке.
-- **Движение частиц:** скорости по координатным snapshots, траектории по устойчивому ID, перемещение, длина пути, прямолинейность и направленные скорости.
-- **Вибрации и FFT:** доминирующая частота, амплитуда перемещения, ускорение, RMS и динамический коэффициент K = A(2πf)^2/g.
-- **Потоки и RTD:** события пересечения контрольных плоскостей, массовый расход по временным интервалам, распределение времени пребывания и профиль пространственной сегрегации.
-- **Контакты:** статистика нормальных/тангенциальных сил и перекрытий; координационное число, если экспорт содержит ID контактных пар.
-- **Кривая разделения:** P(undersize | d), d25/d50/d75, вероятная ошибка и imperfection; необходима подтверждённая метка продукта для каждой частицы.
-- **Сравнение:** выравнивание двух временных рядов по ближайшим моментам, графики исходных значений и разности, MAE/RMSE/bias/MAPE.
-- **Отчёты:** экспорт табличных результатов в Excel.
+## Workspace
 
-## Rocky bridge
+The UI follows established engineering post-processing patterns from EDEM Analyst, OVITO, ParaView, Tecplot, and EnSight:
 
-Скрипт: rocky_bridge/script_rocky_advanced_export.py.
+- **Project Explorer (left):** loaded datasets and sources.
+- **Pipeline (left):** ordered, non-destructive filters that can be enabled, disabled, removed, saved as a recipe, and reused.
+- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric field coloring, point-size control, and bounded rendering.
+- **Plots (center):** generic XY plots from any numeric fields.
+- **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
+- **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
+- **Time Controller (bottom):** step selection and playback when a numeric time field is present.
+- **Analysis Tools:** optional particle, contact, region/time, signal, and particle-size tools.
+- **Run Comparison:** align and compare selected time series from multiple datasets.
 
-1. Открыть рассчитанный проект в Rocky 2025 R1 SP00.
-2. Запустить скрипт через Rocky PrePost Scripts.
-3. По умолчанию файлы сохраняются в ~/Rocky_Advanced_Export.
-4. Во внешнем приложении открыть папку через «Импорт Rocky».
+Panels are dockable. The original source tables are kept unchanged; pipeline operations affect only the current view.
 
-Bridge экспортирует кривые, инвентаризацию Grid Functions и координатные snapshots x/y/z из IterParticles(time_step=...). Шаг выборки по времени и частицам настраивается в константах скрипта.
+## Data import
 
-### Важные ограничения
+Supported tabular inputs:
+- CSV
+- XLSX / XLS
+- Parquet
+- Feather
+- Rocky bridge export directory (recursive CSV import plus manifest.json)
 
-- particle_index — индекс в пределах одного snapshot, а не идентификатор частицы.
-- Скрипт пытается обнаружить стабильный ID в runtime-объекте частицы. Это не заявлено как гарантированный документированный API. Если ID отсутствует хотя бы в одной записи, приложение не должно сопоставлять частицы между временными шагами.
-- Временная метка записывается только когда её значение удаётся получить из объекта timestep; строки с пустым временем нельзя использовать для временной кинематики до исправления данных/экспортёра.
-- Coordinate fields particle.x, particle.y, particle.z используются согласно примеру Getting Started в документации PrePost Scripting 2025 R1 SP00.
-- Доступность любого Grid Function определяется фактическим GetGridFunctionNames() для конкретного проекта, шага и настроек записи результатов.
-- Данные контактов зависят от включённого перед расчётом сбора Contacts data. Получение контактной истории нельзя гарантировать для расчёта, в котором она не сохранялась. Дополнительная выгрузка массивов Contacts включается вручную константой EXPORT_CONTACT_GRID_FUNCTION_ARRAYS в bridge; по умолчанию она выключена.
-- Значения, полученные из Rocky, отделяются от вычисляемых приложением величин. Производные метрики не являются нативными полями Rocky.
+The 3D renderer reads three coordinate columns and can color points by a numeric property. The current viewport displays particle/point snapshots; CAD geometry rendering, interactive particle picking, spatial clipping, and large-scale GPU rendering are future work.
 
-## Определения и осторожность интерпретации
+## Safe filter expressions
 
-- Скорости частиц вычисляются конечными разностями координат между последовательными snapshots одного и того же стабильного particle ID.
-- Скорость транспортирования и поперечный увод — проекции вектора скорости на выбранные направления. В текущем GUI по умолчанию используются глобальные оси X и Y; для произвольной ориентации сита требуется задать соответствующие оси.
-- Частотный анализ требует равномерной дискретизации. При нерегулярном шаге времени расчёт останавливается с предупреждением. K использует амплитуду доминирующей гармоники, не размах peak-to-peak.
-- Расход рассчитывается по массовым событиям пересечения плоскости; для корректного результата нужны стабильные particle ID и масса частицы либо корректно заданная постоянная масса.
-- RTD сопоставляет первое пересечение входной плоскости с первым последующим пересечением выходной плоскости для одной частицы.
-- Индекс сегрегации в этой версии — относительное стандартное отклонение средних диаметров по заполненным пространственным бинам. Это явно определённый внутренний показатель, а не универсальная нормативная метрика.
+The Pipeline currently supports comparisons, arithmetic, boolean conditions, and in membership.
 
-## Установка из исходников
+Examples:
+
+    diameter > 0.001 and velocity_x > 0.2
+    material in ['Material A', 'Material B']
+    col('Coordinate : X') >= 0
+
+Arbitrary Python execution, attribute access, imports, and function calls are not allowed. Pipeline recipes are stored as JSON and can be reused on another dataset with compatible field names.
+
+## Rocky DEM 2025 R1 SP00 bridge
+
+Script: rocky_bridge/script_rocky_advanced_export.py.
+
+1. Open a completed Rocky project in Rocky 2025 R1 SP00.
+2. Run the script through the Rocky PrePost Scripts panel.
+3. By default, exports are written to ~/Rocky_Advanced_Export.
+4. In Rocky DEM Advanced, use **Import Rocky** and select that folder.
+
+The bridge exports available curves, inventories Grid Functions, and can write particle coordinate snapshots using IterParticles(time_step). Contact Grid Function array export is an optional setting and disabled by default.
+
+Important limitations:
+
+- Availability depends on saved results and data collection settings in the source Rocky study.
+- particle_index is an index within one snapshot, not a persistent particle ID.
+- Stable particle identity is runtime-probed but not guaranteed by the cited API contract. Particle trajectories must not be reconstructed from row order.
+- Contact histories are available only when the relevant contact collection was enabled during the calculation.
+- Units must be verified for the source project. A field name alone does not establish a unit.
+- The bridge is read-only and does not modify the Rocky project or its results.
+
+See docs/ROCKY_API_2025_R1_SP00.md for verified API integration points and docs/PRODUCT_DIRECTION.md for product rationale and roadmap.
+
+## Installation from source
 
 PowerShell:
-py -3.12 -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-pip install -e .
-python -m rocky_advanced.app
 
-## Тесты
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install --upgrade pip
+    pip install -r requirements.txt
+    pip install -e .
+    python -m rocky_advanced.app
 
-python -m pytest -q
+## Automated tests
 
-## Windows EXE
+    python -m pytest -q
 
-GitHub Actions запускает тесты, затем собирает RockyDEMAdvanced.exe как artifact RockyDEMAdvanced-Windows11-x64. EXE требует проверки на целевой Windows 11 и реальных данных Rocky до промышленного применения.
+## Windows executable
 
-## План дальнейшей разработки
+GitHub Actions runs tests and builds RockyDEMAdvanced.exe as the RockyDEMAdvanced-Windows11-x64 artifact. The executable still needs validation on a target Windows 11 system and with real Rocky result files before production use.
 
-1. Пространственные зоны и 3D-представление snapshots с окраской по размеру/скорости и управлением временем.
-2. Автоматическое извлечение и сопоставление ID контактных пар, force chains и временной эволюции сети контактов.
-3. Сравнение нескольких расчётов, режимов, материалов и конфигураций с общей шкалой времени.
-4. Уточнение показателей эффективности классификации и массового баланса по потокам питания/продуктов.
-5. Расширенные отчёты и нагрузочные тесты на миллионах частиц.
+## Roadmap
 
-## Проверенная документация API
+1. **Data adapters:** robust Rocky entities, particle snapshots, contacts, Grid Functions, units and provenance; import from other DEM/CFD/FEA result formats.
+2. **Spatial exploration:** CAD/STL geometry, clipping planes, ROI selections, picking, coordinate probing and contact visualization.
+3. **Pipeline modifiers:** derived properties, spatial selections, temporal statistics, binning, query groups, reusable export presets, and batch processing.
+4. **Visualization:** multi-view layouts, color maps and legends, vector/glyph display, animation export, annotations, and publication-quality plots.
+5. **Data scale:** lazy/chunked readers, background workers, progress/cancellation, memory monitoring, and benchmarks on large transient datasets.
+6. **Analysis extensions:** contact networks, particle tracking, residence time, mixing/segregation and discipline-specific modules.
 
-Скрипт-экспорт опирается на документированные методы RAStudy.GetParticles(), RAStudy.GetTimeSet(), RAParticles.IterParticles(time_step), GetCurveNames(), GetNumpyCurve(), GetGridFunctionNames() и GetGridFunction(). Координаты x/y/z показаны в примере Post-Processing Results руководства 2025 R1 SP00.
-
-API reference: https://github.com/ansys/DevRelDocs/tree/main/docs/rocky/prepost-scripting/versions/2025.R1.SP00
+The roadmap separates what is already implemented from planned features. No result or property is presented as available until it has been confirmed in the source dataset.
