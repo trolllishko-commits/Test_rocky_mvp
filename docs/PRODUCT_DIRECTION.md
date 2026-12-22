@@ -63,4 +63,4 @@ Examples of generally useful DEM tools include particle tracking, contact statis
 
 This release focuses on the foundation: project navigation, a dockable engineering workspace, 3D particle snapshots, generic XY plotting, time navigation, non-destructive filter pipelines, table inspection, reusable pipeline recipes, and optional analysis tools.
 
-The current 3D view is a point-cloud renderer. CAD geometry, contact glyph rendering, particle picking, spatial clipping, volume fields, and large-scale GPU rendering are later milestones and must not be represented as complete yet.
+The current 3D view is a point-cloud renderer with numeric and low-cardinality categorical coloring plus optional size mapping. Export presets now provide reusable field selection and numeric time-window export. CAD geometry, contact glyph rendering, particle picking, spatial clipping, volume fields, lazy loading, and large-scale GPU rendering are later milestones and must not be represented as complete yet.
