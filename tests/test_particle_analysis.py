@@ -90,3 +90,29 @@ def test_directional_metrics_reject_nonorthogonal_transport_axes():
         directional_transport_metrics(
             frame, transport_axis=(1, 0, 0), lateral_axis=(1, 1, 0)
         )
+
+
+
+@pytest.mark.parametrize("factor", [0.0, -1.0, float("nan"), float("inf")])
+def test_kinematics_rejects_nonfinite_or_nonpositive_unit_factors(factor):
+    frame = pd.DataFrame({
+        "id": [1, 1],
+        "time": [0.0, 1.0],
+        "x": [0.0, 1.0],
+        "y": [0.0, 0.0],
+        "z": [0.0, 0.0],
+    })
+    with pytest.raises(ValueError, match="finite and positive"):
+        derive_particle_kinematics(
+            frame, "id", "time", "x", "y", "z",
+            length_unit_to_m=factor,
+        )
+
+
+def test_vibration_metrics_rejects_invalid_gravity_and_tolerance():
+    time = np.linspace(0.0, 1.0, 100)
+    displacement = np.sin(2 * np.pi * 5 * time)
+    with pytest.raises(ValueError, match="gravity_m_s2"):
+        vibration_spectrum_metrics(time, displacement, gravity_m_s2=0.0)
+    with pytest.raises(ValueError, match="uniformity_tolerance"):
+        vibration_spectrum_metrics(time, displacement, uniformity_tolerance=-0.1)
