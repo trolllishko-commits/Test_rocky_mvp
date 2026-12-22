@@ -62,7 +62,7 @@ Script: rocky_bridge/script_rocky_advanced_export.py.
 
 1. Open a completed Rocky project in Rocky 2025 R1 SP00.
 2. Run the script through the Rocky PrePost Scripts panel.
-3. By default, exports are written to ~/Rocky_Advanced_Export.
+3. Save the Rocky project if it has not been saved yet. The script creates a `Rocky_Advanced_Export` folder next to the active `.rocky` project file.
 4. In Rocky DEM Advanced, use **Import Rocky** and select that folder.
 
 The bridge exports available curves, inventories Grid Functions, and can write particle snapshots using IterParticles(time_step), including optional size/orientation fields when exposed by Rocky. Particle/contact Grid Function array export is opt-in and disabled by default. Values are not converted from Rocky native units.
