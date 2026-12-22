@@ -55,6 +55,8 @@ class SpatialView(QWidget):
         self.mesh_faces: np.ndarray | None = None
         self.mesh_item = None
         self.mesh_path: str | None = None
+        self.manual_mesh_data: dict | None = None
+        self.source_geometry_ref: dict | None = None
 
         root = QVBoxLayout(self)
         controls = QHBoxLayout()
@@ -219,14 +221,63 @@ class SpatialView(QWidget):
             return
         try:
             vertices, faces = read_stl(path)
-            self.mesh_vertices, self.mesh_faces, self.mesh_path = vertices, faces, path
-            self.mesh_name.setText(f"{Path(path).name} ({len(faces):,} треугольников)")
-            self.mesh_name.setToolTip(f"{path}\nЕдиницы STL не определены. Задайте масштаб вручную.")
-            self.mesh_scale.setEnabled(True)
-            self.remove_mesh_button.setEnabled(True)
-            self._update_mesh_item()
+            self.manual_mesh_data = {
+                "kind": "stl",
+                "vertices": vertices,
+                "faces": faces,
+                "units": "unspecified",
+                "path": path,
+            }
+            self.source_geometry_ref = None
+            self._set_mesh_data(
+                self.manual_mesh_data,
+                label=Path(path).name,
+            )
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка чтения STL", str(exc))
+
+    def _set_mesh_data(self, geometry: dict | None, *, label: str | None = None) -> None:
+        if OPENGL_AVAILABLE and self.mesh_item is not None:
+            self.view.removeItem(self.mesh_item)
+        self.mesh_item = None
+        self.mesh_vertices = None
+        self.mesh_faces = None
+        self.mesh_path = None
+
+        if geometry is None:
+            self.mesh_name.setText("Геометрия не загружена")
+            self.mesh_name.setToolTip("")
+            self.mesh_scale.setEnabled(False)
+            self.remove_mesh_button.setEnabled(False)
+            self.refresh()
+            return
+
+        vertices = np.asarray(geometry.get("vertices"), dtype=float)
+        faces = np.asarray(geometry.get("faces"), dtype=np.int32)
+        if vertices.ndim != 2 or vertices.shape[1] != 3:
+            raise ValueError("STL geometry vertices must have shape (N, 3)")
+        if faces.ndim != 2 or faces.shape[1] != 3:
+            raise ValueError("STL geometry faces must have shape (M, 3)")
+        if not len(vertices) or not len(faces):
+            raise ValueError("STL geometry does not contain triangles")
+        if not np.isfinite(vertices).all():
+            raise ValueError("STL geometry contains non-finite vertices")
+        if np.any(faces < 0) or np.any(faces >= len(vertices)):
+            raise ValueError("STL face index is outside the vertex array")
+
+        self.mesh_vertices = vertices
+        self.mesh_faces = faces
+        self.mesh_path = str(geometry.get("path") or geometry.get("source_path") or "")
+        display_name = label or Path(self.mesh_path).name or "Геометрия набора"
+        self.mesh_name.setText(f"{display_name} ({len(faces):,} треугольников)")
+        self.mesh_name.setToolTip(
+            f"{self.mesh_path}\nЕдиницы STL не определены. Задайте масштаб вручную."
+            if self.mesh_path else
+            "Единицы STL не определены. Задайте масштаб вручную."
+        )
+        self.mesh_scale.setEnabled(True)
+        self.remove_mesh_button.setEnabled(True)
+        self._update_mesh_item()
 
     def _mesh_scale_changed(self, *_args) -> None:
         self._update_mesh_item()
@@ -249,14 +300,9 @@ class SpatialView(QWidget):
         self.refresh()
 
     def remove_mesh(self) -> None:
-        if OPENGL_AVAILABLE and self.mesh_item is not None:
-            self.view.removeItem(self.mesh_item)
-        self.mesh_vertices = self.mesh_faces = self.mesh_item = self.mesh_path = None
-        self.mesh_name.setText("Геометрия не загружена")
-        self.mesh_name.setToolTip("")
-        self.mesh_scale.setEnabled(False)
-        self.remove_mesh_button.setEnabled(False)
-        self.refresh()
+        self.manual_mesh_data = None
+        self.source_geometry_ref = None
+        self._set_mesh_data(None)
 
     def _show_mesh_only(self) -> bool:
         if not OPENGL_AVAILABLE or self.mesh_vertices is None:
