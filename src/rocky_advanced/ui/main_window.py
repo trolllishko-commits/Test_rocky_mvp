@@ -356,13 +356,18 @@ class MainWindow(QMainWindow):
         self.next_button = QPushButton("▶|")
         self.next_button.setFixedWidth(36)
         self.next_button.clicked.connect(lambda: self.time_slider.setValue(min(self.time_slider.maximum(), self.time_slider.value() + 1)))
+        self.time_field = QComboBox()
+        self.time_field.setMinimumWidth(150)
+        self.time_field.currentTextChanged.connect(self._timeline_field_changed)
         self.time_slider = QSlider(Qt.Horizontal)
         self.time_slider.setRange(0, 0)
+        self.time_slider.setEnabled(False)
         self.time_slider.valueChanged.connect(self._time_index_changed)
         self.time_label = QLabel("Временная шкала недоступна")
         self.time_label.setMinimumWidth(210)
         self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        row.addWidget(QLabel("Время"))
+        row.addWidget(QLabel("Поле времени"))
+        row.addWidget(self.time_field)
         row.addWidget(self.play_button)
         row.addWidget(self.previous_button)
         row.addWidget(self.time_slider, 1)
@@ -673,17 +678,49 @@ class MainWindow(QMainWindow):
 
     def _refresh_timeline(self) -> None:
         frame = self.filtered_frame
-        self.current_time_column = time_column(frame) if frame is not None else None
+        previous = self.time_field.currentText()
+        numeric_fields = [] if frame is None else [
+            str(column) for column in frame.select_dtypes(include="number").columns
+        ]
+        preferred = time_column(frame) if frame is not None else None
+        self.time_field.blockSignals(True)
+        self.time_field.clear()
+        self.time_field.addItems(numeric_fields)
+        self.time_field.setCurrentIndex(-1)
+        if previous in numeric_fields:
+            self.time_field.setCurrentText(previous)
+        elif preferred in numeric_fields:
+            self.time_field.setCurrentText(preferred)
+        self.time_field.blockSignals(False)
+        self.current_time_column = self.time_field.currentText() or None
+        self.current_time_index = 0
+        self._update_timeline_values()
+
+    def _update_timeline_values(self) -> None:
+        frame = self.filtered_frame
         self.time_values = []
-        if self.current_time_column and frame is not None:
-            values = pd.to_numeric(frame[self.current_time_column], errors="coerce").dropna().unique()
+        if (
+            frame is not None
+            and self.current_time_column in frame.columns
+        ):
+            values = pd.to_numeric(
+                frame[self.current_time_column], errors="coerce"
+            ).dropna().unique()
             self.time_values = sorted(float(value) for value in values)
         self.time_slider.blockSignals(True)
         self.time_slider.setEnabled(bool(self.time_values))
         self.time_slider.setRange(0, max(0, len(self.time_values) - 1))
-        self.current_time_index = min(self.current_time_index, max(0, len(self.time_values) - 1))
+        self.current_time_index = min(
+            self.current_time_index, max(0, len(self.time_values) - 1)
+        )
         self.time_slider.setValue(self.current_time_index)
         self.time_slider.blockSignals(False)
+
+    def _timeline_field_changed(self, field_name: str) -> None:
+        self.current_time_column = field_name or None
+        self.current_time_index = 0
+        self._update_timeline_values()
+        self._refresh_time_dependent_views()
 
     def _current_frame(self) -> pd.DataFrame:
         frame = self.filtered_frame if self.filtered_frame is not None else pd.DataFrame()
@@ -700,7 +737,8 @@ class MainWindow(QMainWindow):
         if self.time_values:
             current = self.time_values[self.current_time_index]
             self.time_label.setText(
-                f"{self.current_time_index + 1:,}/{len(self.time_values):,}    t = {current:.7g}"
+                f"{self.current_time_index + 1:,}/{len(self.time_values):,}    "
+                f"{self.current_time_column} = {current:.7g}"
             )
         else:
             self.time_label.setText("Временная шкала недоступна")
@@ -750,6 +788,10 @@ class MainWindow(QMainWindow):
         self.project_tree.clear()
         self.pipeline_tree.clear()
         self.time_values = []
+        self.time_field.blockSignals(True)
+        self.time_field.clear()
+        self.time_field.blockSignals(False)
+        self.current_time_column = None
         self.time_slider.setRange(0, 0)
         self.time_slider.setEnabled(False)
         self.time_label.setText("Временная шкала недоступна")
