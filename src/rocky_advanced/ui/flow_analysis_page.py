@@ -64,6 +64,9 @@ class FlowAnalysisPage(QWidget):
         self.mass_col.addItem("Постоянная масса частицы", None)
         self.axis = QComboBox()
         self.axis.addItems(["X", "Y", "Z"])
+        self.direction = QComboBox()
+        self.direction.addItem("Вдоль выбранной оси (+)", 1)
+        self.direction.addItem("Против выбранной оси (−)", -1)
         self.plane_a = QDoubleSpinBox()
         self.plane_b = QDoubleSpinBox()
         for spin in (self.plane_a, self.plane_b):
@@ -93,8 +96,9 @@ class FlowAnalysisPage(QWidget):
         form.addRow("Координата Y", self.y_col)
         form.addRow("Координата Z", self.z_col)
         form.addRow("Диаметр (для сегрегации)", self.diameter_col)
-        form.addRow("Масса частицы (столбец)", self.mass_col)
+        form.addRow("Масса частицы (столбец, кг)", self.mass_col)
         form.addRow("Ось транспортирования", self.axis)
+        form.addRow("Направление потока", self.direction)
         form.addRow("Положение сечения A", self.plane_a)
         form.addRow("Положение сечения B", self.plane_b)
         form.addRow("Масса одной частицы, кг", self.particle_mass)
@@ -124,12 +128,18 @@ class FlowAnalysisPage(QWidget):
         self.dataset = frame
         self.crossings_a = self.crossings_b = self.flow = self.rtd = self.segregation = None
         self.export_button.setEnabled(False)
-        for combo in (self.id_col, self.time_col, self.x_col, self.y_col, self.z_col, self.diameter_col):
+        for combo in (self.id_col, self.time_col, self.x_col, self.y_col, self.z_col):
             combo.blockSignals(True)
             combo.clear()
             if frame is not None:
                 combo.addItems([str(c) for c in frame.columns])
             combo.blockSignals(False)
+        self.diameter_col.blockSignals(True)
+        self.diameter_col.clear()
+        self.diameter_col.addItem("Не выбрано")
+        if frame is not None:
+            self.diameter_col.addItems([str(c) for c in frame.columns])
+        self.diameter_col.blockSignals(False)
         self.mass_col.blockSignals(True)
         self.mass_col.clear()
         self.mass_col.addItem("Постоянная масса частицы", None)
@@ -198,13 +208,16 @@ class FlowAnalysisPage(QWidget):
             self.flow = mass_flow_rate(
                 self.crossings_a,
                 bin_width_s=self.bin_width.value(),
+                direction=int(self.direction.currentData()),
             )
             self.rtd = residence_times(
-                self.crossings_a, self.crossings_b, self.id_col.currentText()
+                self.crossings_a, self.crossings_b, self.id_col.currentText(),
+                inlet_direction=int(self.direction.currentData()),
+                outlet_direction=int(self.direction.currentData()),
             )
             self.segregation = pd.DataFrame()
             segregation_metrics = None
-            if self.diameter_col.currentText():
+            if self.diameter_col.currentIndex() > 0:
                 coordinate_col = coordinates[axis_index]
                 self.segregation, segregation_metrics = segregation_profile(
                     self.dataset,
