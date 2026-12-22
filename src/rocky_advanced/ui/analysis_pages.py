@@ -186,8 +186,8 @@ class ParticleAnalysisPage(QWidget):
                 x_col=self.x_col.currentText(),
                 y_col=self.y_col.currentText(),
                 z_col=self.z_col.currentText(),
-                length_unit_to_m=float(self.length_unit.currentData()),
-                time_unit_to_s=float(self.time_unit.currentData()),
+                length_unit_to_m=float(length_factor),
+                time_unit_to_s=float(time_factor),
             )
             metrics = directional_transport_metrics(self.derived)
             valid_ids = int(self.derived[self.id_col.currentText()].nunique())
