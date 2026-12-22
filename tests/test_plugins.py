@@ -125,3 +125,17 @@ def test_builtin_registry_separates_generic_distribution_from_dem_granulometry()
     assert dem.category == "Rocky DEM"
     assert "любого числового поля" in generic.description
     assert "размеров частиц" in dem.description
+
+
+
+def test_builtin_registry_separates_generic_time_series_from_vibration_analysis():
+    from rocky_advanced.ui.analysis_tools_page import _register_builtin_tools
+
+    registry = AnalysisToolRegistry()
+    _register_builtin_tools(registry)
+    generic = registry.get("time-series-analysis")
+    vibration = registry.get("vibration-analysis")
+    assert generic.category == "General"
+    assert vibration.category == "Engineering"
+    assert "любого числового поля" in generic.description
+    assert "единиц" in vibration.description
