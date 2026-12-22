@@ -61,7 +61,6 @@ def test_workspace_session_rejects_duplicate_names(tmp_path):
 @pytest.mark.parametrize("kind,path,key,reason", [
     ("file", "relative.csv", "", "absolute file path"),
     ("rocky_export", "", "Particles", "no source path"),
-    ("rocky_export", "/tmp/export", "", "no Rocky export dataset key"),
     ("network", "/tmp/data", "", "Unsupported source kind"),
 ])
 def test_workspace_session_rejects_invalid_sources(tmp_path, kind, path, key, reason):
@@ -83,4 +82,14 @@ def test_workspace_session_rejects_unsupported_schema(tmp_path):
     session = valid_session(tmp_path)
     session["schema_version"] = 999
     with pytest.raises(ValueError, match="Unsupported workspace session version"):
+        validate_workspace_session(session)
+
+
+
+def test_workspace_session_rejects_rocky_export_without_dataset_key(tmp_path):
+    session = valid_session(tmp_path)
+    session["datasets"][0]["source_kind"] = "rocky_export"
+    session["datasets"][0]["source_path"] = str(tmp_path / "export")
+    session["datasets"][0]["source_key"] = ""
+    with pytest.raises(ValueError, match="no Rocky export dataset key"):
         validate_workspace_session(session)
