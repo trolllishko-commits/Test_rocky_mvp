@@ -42,7 +42,8 @@ def _safe_power(base: Any, exponent: Any) -> Any:
     if not _numeric_operand(base) or not _numeric_operand(exponent):
         raise FilterExpressionError("Power operation requires numeric operands")
     exponent_values = np.asarray(exponent, dtype=float)
-    if not np.isfinite(exponent_values).all() or np.any(np.abs(exponent_values) > 16):
+    finite_exponents = exponent_values[np.isfinite(exponent_values)]
+    if np.isinf(exponent_values).any() or np.any(np.abs(finite_exponents) > 16):
         raise FilterExpressionError("Power exponent must be finite and within ±16")
     return base ** exponent
 
