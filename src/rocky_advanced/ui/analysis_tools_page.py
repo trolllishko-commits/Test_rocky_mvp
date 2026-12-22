@@ -107,10 +107,11 @@ class AnalysisToolsPage(QWidget):
         for spec in self.registry.tools():
             try:
                 widget = spec.create_widget(self)
-                index = self.tabs.addTab(widget, spec.title)
+                tab_label = f"{spec.category} · {spec.title}" if spec.category else spec.title
+                index = self.tabs.addTab(widget, tab_label)
                 self.widgets[spec.plugin_id] = widget
                 self.tab_indexes[spec.plugin_id] = index
-                self.tabs.setTabToolTip(index, spec.description)
+                self.tabs.setTabToolTip(index, f"{spec.category}\n{spec.description}")
             except Exception as exc:
                 self.registry.discovery_errors.append(
                     f"{spec.plugin_id}: GUI initialization failed: {exc}"
@@ -147,7 +148,8 @@ class AnalysisToolsPage(QWidget):
                 available, reason = False, f"Ошибка подключения набора: {exc}"
             self.tabs.setTabEnabled(index, available)
             suffix = "" if available else " (нет данных)"
-            self.tabs.setTabText(index, spec.title + suffix)
+            tab_label = f"{spec.category} · {spec.title}" if spec.category else spec.title
+            self.tabs.setTabText(index, tab_label + suffix)
             self.tabs.setTabToolTip(
                 index,
                 spec.description + (f"\n\n{reason}" if reason else ""),
