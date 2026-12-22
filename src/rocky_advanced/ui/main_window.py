@@ -297,8 +297,9 @@ class MainWindow(QMainWindow):
         self.derived_expression.setPlaceholderText("sqrt(vx**2 + vy**2)")
         pipeline_layout.addWidget(self.derived_expression)
         self.calculator_help = QLabel(
-            "Функции: abs, sqrt, log, log10, exp, sin, cos, tan, hypot, "
-            "minimum, maximum, clip, isfinite. Для названий с пробелами: "
+            "Функции: abs, sqrt, log, log10, exp, sin/cos/tan, atan2, hypot, "
+            "minimum, maximum, clip, floor/ceil/round, degrees/radians; константы pi и e. "
+            "Для названий с пробелами: "
             "col('Coordinate : X'). Новое поле не изменяет исходный набор."
         )
         self.calculator_help.setWordWrap(True)
