@@ -88,10 +88,26 @@ class ImportWorker(QRunnable):
                     "Не удалось импортировать ни одного набора данных."
                     + (f"\n{details}" if details else "")
                 )
-            datasets = [
-                {"name": name, "frame": frame, "source": sources.get(name, "")}
-                for name, frame in tables.items()
-            ]
+            datasets = []
+            for name, frame in tables.items():
+                if self.folder_mode:
+                    datasets.append({
+                        "name": name,
+                        "frame": frame,
+                        "source": sources.get(name, ""),
+                        "source_kind": "rocky_export",
+                        "source_path": root,
+                        "source_key": name,
+                    })
+                else:
+                    datasets.append({
+                        "name": name,
+                        "frame": frame,
+                        "source": sources.get(name, ""),
+                        "source_kind": "file",
+                        "source_path": sources.get(name, ""),
+                        "source_key": "",
+                    })
             self.signals.finished.emit({
                 "datasets": datasets,
                 "manifest": manifest,
