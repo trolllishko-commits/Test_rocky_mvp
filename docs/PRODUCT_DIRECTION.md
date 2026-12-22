@@ -43,6 +43,7 @@ The primary workflow is:
 - Properties / Information: field types, row counts, missing values, numeric ranges, units and provenance when known.
 - Time Controller: explicit numeric time-field selection, step navigation, and playback for transient datasets.
 - Export Presets: repeatable field/entity/time selections, time-window filtering, and batch export.
+- Workspace Sessions: reopen source-linked datasets with their Pipelines, active dataset/time field, current tab, and dock layout.
 - Multi-curve plots: compare several numeric fields against a shared X axis.
 - Run Comparison: align and compare selected datasets using explicit time/field choices.
 
@@ -52,7 +53,11 @@ Analysis functions must be discoverable and modular. They should consume declare
 
 Examples of generally useful DEM tools include particle tracking, contact statistics, size distributions, residence-time analysis, and mixing/segregation measures. Domain-specific classification, equipment-specific performance metrics, and coupled-physics workflows belong in optional extensions, not in the default application navigation.
 
-### Data integrity and performance requirements
+### Workspace persistence
+
+A workspace session is a versioned JSON manifest. It stores source file/folder references rather than copying potentially large simulation data, plus per-dataset Pipeline recipes and selected UI state. Files/folders must remain accessible at the recorded paths. Missing sources are reported during restore; a restore is assembled off the GUI thread and replaces the current project only after at least one source has loaded.
+
+## Data integrity and performance requirements
 
 - Source datasets are immutable. Filters and derived fields are a separate pipeline layer.
 - Every displayed/computed field records whether it is source data, derived data, or unavailable; units and source entity are retained where known. Unknown units are not inferred from column names, and conversions require explicit user input.
