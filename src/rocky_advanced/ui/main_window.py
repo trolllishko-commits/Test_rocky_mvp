@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QProgressDialog,
     QLabel,
