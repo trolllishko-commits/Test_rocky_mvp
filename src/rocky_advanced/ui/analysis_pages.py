@@ -325,9 +325,15 @@ class VibrationAnalysisPage(QWidget):
         _set_preferred(self.time_col, ("time_s", "time", "time (s)", "simulation time", "t"))
         numeric_cols = [str(c) for c in frame.select_dtypes(include="number").columns]
         preferred = next(
-            (c for c in numeric_cols if any(k in c.lower() for k in ("displacement", "coordinate", "position", "x", "y", "z"))),
+            (c for c in numeric_cols if any(k in c.lower() for k in ("displacement", "coordinate", "position"))
+             or c.strip().lower() in {"x", "y", "z"}),
             None,
         )
+        if preferred is None:
+            preferred = next(
+                (c for c in numeric_cols if c != self.time_col.currentText()),
+                None,
+            )
         if preferred is not None:
             self.displacement_col.setCurrentText(preferred)
         self.result_label.setText(
