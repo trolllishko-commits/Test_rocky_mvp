@@ -77,3 +77,16 @@ def test_vibration_analysis_rejects_nonuniform_sampling():
     time = np.array([0, 1, 2, 3, 4, 5, 6, 8], dtype=float)
     with pytest.raises(ValueError, match="uniform"):
         vibration_spectrum_metrics(time, np.sin(time))
+
+
+
+def test_directional_metrics_reject_nonorthogonal_transport_axes():
+    frame = pd.DataFrame({
+        "vx_m_s": [1.0, 0.0],
+        "vy_m_s": [0.0, 1.0],
+        "vz_m_s": [0.0, 0.0],
+    })
+    with pytest.raises(ValueError, match="orthogonal"):
+        directional_transport_metrics(
+            frame, transport_axis=(1, 0, 0), lateral_axis=(1, 1, 0)
+        )
