@@ -75,7 +75,7 @@ Important limitations:
 - Coordinates and time are exported in native model units without conversion. Units must be verified for the source project; a field name alone does not establish a unit. Analysis tools that convert to SI require the user to select the source units explicitly.
 - The bridge is read-only and does not modify the Rocky project or its results.
 
-See docs/ROCKY_API_2025_R1_SP00.md for verified API integration points and docs/PRODUCT_DIRECTION.md for product rationale and roadmap.
+See docs/ROCKY_API_2025_R1_SP00.md for verified API integration points, docs/PRODUCT_DIRECTION.md for product rationale, and docs/APP_ARCHITECTURE.md for the five-tab engineering post-processing architecture, performance model and implementation stages.
 
 ## Installation from source
 

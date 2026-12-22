@@ -72,3 +72,8 @@ A workspace session is a versioned JSON manifest. It stores source file/folder r
 This release focuses on the foundation: project navigation, a dockable engineering workspace, 3D particle snapshots with STL equipment overlay, generic XY plotting, time navigation, non-destructive filter pipelines, table inspection, reusable pipeline recipes, and optional analysis tools.
 
 The current 3D view is a point-cloud renderer with numeric and low-cardinality categorical coloring, optional size mapping, and STL surface overlay with a user-entered scale. Export presets provide reusable field selection and numeric time-window export. CAD assemblies, contact glyph rendering, particle picking, spatial clipping, volume fields, lazy loading, and large-scale GPU rendering are later milestones and must not be represented as complete yet.
+
+
+## Target application architecture
+
+The detailed five-tab workflow, engineering KPI definitions, Rocky API capability map, data provenance contract, boundary/contact requirements and out-of-core performance design are maintained in [APP_ARCHITECTURE.md](APP_ARCHITECTURE.md). The engineering data collection plan is in [ENGINEERING_DATA_PLAN.md](ENGINEERING_DATA_PLAN.md).
