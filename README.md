@@ -11,7 +11,9 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Project Explorer (left):** loaded datasets and sources.
 - **Pipeline (left):** ordered, non-destructive filters that can be enabled, disabled, removed, saved as a recipe, and reused.
 - **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
-- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric field coloring, point-size control, and bounded rendering.
+- **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
+- **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, and bounded rendering.
+- **Spatial selections:** reusable box, sphere, finite cylinder, and plane half-space ROIs with JSON presets and selected-row export.
 - **Plots (center):** generic XY plots from any numeric fields.
 - **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
 - **Properties / Information (right):** data types, missing values, numeric range, row count, and source path.
