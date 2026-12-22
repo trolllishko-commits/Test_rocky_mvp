@@ -695,6 +695,18 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Некорректный рабочий сеанс", str(exc))
             return
 
+        if self.datasets:
+            answer = QMessageBox.question(
+                self,
+                "Заменить текущий проект?",
+                "Открытие рабочего сеанса заменит все текущие наборы данных и Pipeline. "
+                "Сначала сохраните текущий сеанс, если хотите к нему вернуться.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+
         worker = WorkspaceLoadWorker(datasets=session["datasets"])
         dialog = QProgressDialog("Подготовка восстановления…", "Отмена", 0, 0, self)
         dialog.setWindowTitle("Открытие рабочего сеанса")
