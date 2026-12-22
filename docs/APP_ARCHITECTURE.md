@@ -291,7 +291,7 @@ KPI:
 
 ### Этап H — Statistics & Plots, отчёты
 1. Графики исходных curves и derived signals внутри одного расчёта.
-2. User Processes, контрольные сечения и пространственные зависимости.
+2. Виртуальные измерительные объёмы и контрольные сечения приложения, а также пространственные зависимости.
 3. Вспомогательное сравнение расчётов с явными единицами/правилами временного выравнивания.
 4. Воспроизводимый Excel/CSV/PDF отчёт с данными, формулами, единицами и предупреждениями.
 
@@ -310,7 +310,7 @@ KPI:
 
 ## 9. Проверенные разделы API Rocky 2025 R1
 
-- [RAParticles](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/RAParticles) и [Getting Started](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/getting-started.md) — snapshots, число частиц, Grid Functions, кривые, User Processes и Eulerian примеры.
+- [RAParticles](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/RAParticles) и [Getting Started](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/getting-started.md) — snapshots, число частиц, Grid Functions и кривые; примеры создания процессов в Rocky не используются.
 - [RAUserProcessCollection](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/RAUserProcessCollection) — справочная документация о процессах Rocky; API создания не используется. Экспортёр читает только уже существующие результаты.
 - [RAEulerianStatistics](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/RAEulerianStatistics) — divisions, операции и weighted averages.
 - [RAContactData](https://developer.synopsys.com/docs/rocky/rocky-prepost-scripting/2025-r1/RAContactData) — контактные Grid Functions и состояние сбора контактов.
