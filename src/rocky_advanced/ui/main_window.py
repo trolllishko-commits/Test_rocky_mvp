@@ -42,16 +42,12 @@ from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, fi
 from rocky_advanced.core.demo_data import create_demo_datasets
 from rocky_advanced.core.workspace_session import save_workspace_session, load_workspace_session
 from rocky_advanced.core.export_presets import export_with_preset
-from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
+from rocky_advanced.ui.analysis_tools_page import AnalysisToolsPage
 from rocky_advanced.ui.export_dialog import ExportDialog
 from rocky_advanced.ui.comparison_page import ComparisonPage
-from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 from rocky_advanced.ui.data_model import DataFrameTableModel
-from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
-from rocky_advanced.ui.granulometry_page import GranulometryPage
 from rocky_advanced.ui.plot_page import PlotPage
 from rocky_advanced.ui.spatial_view import SpatialView
-from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
 from rocky_advanced.ui.import_worker import ImportWorker
 from rocky_advanced.ui.workspace_worker import WorkspaceLoadWorker
 
@@ -171,43 +167,6 @@ class OverviewPage(QWidget):
             "sample": "Примеры",
         })
         self.model.set_frame(field_profile)
-
-
-class AnalysisToolsPage(QWidget):
-    """Secondary tools, separated from the primary data exploration workflow."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        root = QVBoxLayout(self)
-        note = QLabel(
-            "Дополнительные анализы используют активный набор данных. "
-            "Они не изменяют исходную таблицу; результаты можно экспортировать отдельно."
-        )
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#94a3b8;padding:5px")
-        root.addWidget(note)
-        self.tabs = QTabWidget()
-        self.particles = ParticleAnalysisPage()
-        self.contacts = ContactAnalysisPage()
-        self.transport = FlowAnalysisPage()
-        self.signal = VibrationAnalysisPage()
-        self.granulometry = GranulometryPage()
-        self.spatial_selection = SpatialSelectionPage()
-        self.tabs.addTab(self.spatial_selection, "Пространственные выборки")
-        self.tabs.addTab(self.particles, "Частицы")
-        self.tabs.addTab(self.contacts, "Контакты")
-        self.tabs.addTab(self.transport, "Области и время")
-        self.tabs.addTab(self.signal, "Временные сигналы")
-        self.tabs.addTab(self.granulometry, "Размеры")
-        root.addWidget(self.tabs, 1)
-
-    def set_frame(self, frame: pd.DataFrame | None) -> None:
-        self.particles.set_dataset(frame)
-        self.contacts.set_dataset(frame)
-        self.transport.set_dataset(frame)
-        self.signal.set_dataset(frame)
-        self.granulometry.set_frame(frame)
-        self.spatial_selection.set_frame(frame)
 
 
 class MainWindow(QMainWindow):
