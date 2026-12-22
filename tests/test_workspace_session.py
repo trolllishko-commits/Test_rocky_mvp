@@ -93,3 +93,15 @@ def test_workspace_session_rejects_rocky_export_without_dataset_key(tmp_path):
     session["datasets"][0]["source_key"] = ""
     with pytest.raises(ValueError, match="no Rocky export dataset key"):
         validate_workspace_session(session)
+
+
+
+def test_workspace_session_accepts_stl_mesh_source(tmp_path):
+    source = tmp_path / "geometry.stl"
+    source.write_text("solid empty\nendsolid empty\n", encoding="utf-8")
+    session = valid_session(tmp_path)
+    session["datasets"][0]["source_kind"] = "stl_mesh"
+    session["datasets"][0]["source_path"] = str(source)
+    result = validate_workspace_session(session)
+    assert result["datasets"][0]["source_kind"] == "stl_mesh"
+    assert result["datasets"][0]["source_path"] == str(source)
