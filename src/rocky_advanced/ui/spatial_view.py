@@ -147,6 +147,11 @@ class SpatialView(QWidget):
 
         names = [self.x_col.currentText(), self.y_col.currentText(), self.z_col.currentText()]
         if any(not name for name in names):
+            if OPENGL_AVAILABLE and self.scatter is not None:
+                self.view.removeItem(self.scatter)
+                self.scatter = None
+            elif not OPENGL_AVAILABLE:
+                self.view.clear()
             self.notice.setText("Выберите три координатных столбца для пространственного отображения.")
             return
 
@@ -159,6 +164,11 @@ class SpatialView(QWidget):
         source_rows = np.flatnonzero(valid)
         xyz = xyz[valid]
         if not len(xyz):
+            if OPENGL_AVAILABLE and self.scatter is not None:
+                self.view.removeItem(self.scatter)
+                self.scatter = None
+            elif not OPENGL_AVAILABLE:
+                self.view.clear()
             self.notice.setText("Выбранные координаты не содержат конечных числовых значений.")
             return
 
