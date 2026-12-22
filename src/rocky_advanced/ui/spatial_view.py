@@ -49,6 +49,7 @@ class SpatialView(QWidget):
         super().__init__(parent)
         self.frame: pd.DataFrame | None = None
         self.geometry: dict | None = None
+        self.geometry_hidden = False
         self.scatter = None
         self.mesh_item = None
         self.mesh_vertices: np.ndarray | None = None
@@ -70,12 +71,6 @@ class SpatialView(QWidget):
         self.point_size = QDoubleSpinBox()
         self.point_size.setRange(1.0, 20.0)
         self.point_size.setValue(4.0)
-        self.mesh_scale = QDoubleSpinBox()
-        self.mesh_scale.setRange(1e-12, 1e12)
-        self.mesh_scale.setDecimals(9)
-        self.mesh_scale.setValue(1.0)
-        self.mesh_scale.setSingleStep(0.1)
-        self.mesh_scale.setToolTip("Масштаб геометрии STL. Единицы STL не хранятся в файле; коэффициент задаётся пользователем.")
         self.max_points = QSpinBox()
         self.max_points.setRange(1000, self.MAX_RENDER_POINTS)
         self.max_points.setSingleStep(10000)
@@ -87,7 +82,6 @@ class SpatialView(QWidget):
             ("Окрас по", self.color_col),
             ("Размер по", self.size_col),
             ("Масштаб точек", self.point_size),
-            ("Масштаб STL", self.mesh_scale),
             ("Лимит точек", self.max_points),
         ):
             controls.addWidget(QLabel(label))
@@ -154,6 +148,8 @@ class SpatialView(QWidget):
 
     def set_frame(self, frame: pd.DataFrame | None, geometry: dict | None = None) -> None:
         self.frame = frame
+        if geometry is not self.geometry:
+            self.geometry_hidden = False
         self.geometry = geometry
         columns = [] if frame is None else [
             str(c) for c in frame.select_dtypes(include="number").columns
@@ -300,6 +296,11 @@ class SpatialView(QWidget):
         self.refresh()
 
     def remove_mesh(self) -> None:
+        if self.geometry is not None:
+            self.geometry_hidden = True
+            self._clear_view()
+            self.notice.setText("STL-геометрия скрыта.")
+            return
         self.manual_mesh_data = None
         self.source_geometry_ref = None
         self._set_mesh_data(None)
@@ -314,9 +315,25 @@ class SpatialView(QWidget):
         minimum, maximum = vertices.min(axis=0), vertices.max(axis=0)
         center = (minimum + maximum) / 2.0
         span = np.maximum(maximum - minimum, 1e-6)
-        if self.mesh_item is not None:
-            self.mesh_item.resetTransform()
-            self.mesh_item.translate(-float(center[0]), -float(center[1]), -float(center[2]))
+        display_vertices = vertices * float(self.mesh_scale.value()) - center
+        faces = self.mesh_faces
+        if faces is None or not len(faces):
+            return False
+        if len(faces) > 250_000:
+            face_indices = np.linspace(0, len(faces) - 1, num=250_000, dtype=np.int64)
+            faces = faces[face_indices]
+        if OPENGL_AVAILABLE:
+            mesh_data = gl.MeshData(vertexes=display_vertices, faces=faces)
+            self.mesh_item = gl.GLMeshItem(
+                meshdata=mesh_data,
+                color=(0.45, 0.67, 0.9, 0.85),
+                shader="shaded",
+                smooth=False,
+                drawEdges=False,
+                drawFaces=True,
+                glOptions="translucent",
+            )
+            self.view.addItem(self.mesh_item)
         # Mesh vertices are translated by -center; aim the camera at the same origin.
         self.view.opts["center"] = QVector3D(0.0, 0.0, 0.0)
         self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
@@ -374,7 +391,7 @@ class SpatialView(QWidget):
                     drawFaces=True,
                 )
                 self.view.addItem(self.mesh_item)
-                self.view.opts["center"] = QVector3D(float(center[0]), float(center[1]), float(center[2]))
+                self.view.opts["center"] = QVector3D(0.0, 0.0, 0.0)
                 self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
                 self.grid.resetTransform()
                 self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
@@ -445,7 +462,11 @@ class SpatialView(QWidget):
 
     def refresh(self) -> None:
         if self.geometry is not None:
-            self._refresh_mesh()
+            if self.geometry_hidden:
+                self._clear_view()
+                self.notice.setText("STL-геометрия скрыта.")
+            else:
+                self._refresh_mesh()
             return
         self._clear_view()
         if self.frame is None or self.frame.empty:
@@ -500,9 +521,23 @@ class SpatialView(QWidget):
         sizes, size_note = self._map_sizes(source_rows)
 
         if OPENGL_AVAILABLE:
-            if self.mesh_item is not None:
-                self.mesh_item.resetTransform()
-                self.mesh_item.translate(-float(center[0]), -float(center[1]), -float(center[2]))
+            if self.mesh_vertices is not None and self.mesh_faces is not None and self.manual_mesh_data is not None:
+                mesh_vertices = self.mesh_vertices * float(self.mesh_scale.value()) - center
+                mesh_faces = self.mesh_faces
+                if len(mesh_faces) > 250_000:
+                    face_indices = np.linspace(0, len(mesh_faces) - 1, num=250_000, dtype=np.int64)
+                    mesh_faces = mesh_faces[face_indices]
+                mesh_data = gl.MeshData(vertexes=mesh_vertices, faces=mesh_faces)
+                self.mesh_item = gl.GLMeshItem(
+                    meshdata=mesh_data,
+                    color=(0.45, 0.67, 0.9, 0.45),
+                    shader="shaded",
+                    smooth=False,
+                    drawEdges=False,
+                    drawFaces=True,
+                    glOptions="translucent",
+                )
+                self.view.addItem(self.mesh_item)
             if self.scatter is not None:
                 self.view.removeItem(self.scatter)
             self.scatter = gl.GLScatterPlotItem(
