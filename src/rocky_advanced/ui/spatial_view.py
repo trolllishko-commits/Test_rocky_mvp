@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pyqtgraph as pg
+from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
     QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -107,7 +108,6 @@ class SpatialView(QWidget):
             combo.blockSignals(True)
             combo.clear()
             combo.addItems(columns)
-            preferred = _find_coordinate(columns, "XYZ"[ (self.x_col, self.y_col, self.z_col).index(combo) ]) if False else None
             combo.blockSignals(False)
             if previous in columns:
                 combo.setCurrentText(previous)
@@ -200,7 +200,7 @@ class SpatialView(QWidget):
                 pxMode=True,
             )
             self.view.addItem(self.scatter)
-            self.view.opts["center"] = pg.Vector(*[float(x) for x in center])
+            self.view.opts["center"] = QVector3D(float(center[0]), float(center[1]), float(center[2]))
             self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
             self.grid.resetTransform()
             self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
