@@ -81,6 +81,7 @@ class ExportDialog(QDialog):
         root.addLayout(time_row)
 
         self.time_column.currentIndexChanged.connect(self._time_field_changed)
+        self._time_field_changed(self.time_column.currentIndex())
         self.use_start.toggled.connect(self.start_value.setEnabled)
         self.use_end.toggled.connect(self.end_value.setEnabled)
 
