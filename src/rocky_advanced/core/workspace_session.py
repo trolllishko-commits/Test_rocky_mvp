@@ -7,7 +7,7 @@ from typing import Any
 
 APPLICATION_ID = "Rocky DEM Advanced"
 SESSION_SCHEMA_VERSION = 1
-SUPPORTED_SOURCE_KINDS = {"file", "rocky_export", "demo"}
+SUPPORTED_SOURCE_KINDS = {"file", "rocky_export", "demo", "stl_mesh"}
 
 
 def validate_workspace_session(data: Any) -> dict[str, Any]:
@@ -37,9 +37,9 @@ def validate_workspace_session(data: Any) -> dict[str, Any]:
             raise ValueError(f"Unsupported source kind '{kind}' for dataset '{name}'")
         source_path = str(item.get("source_path", "") or "")
         source_key = str(item.get("source_key", "") or "")
-        if kind in {"file", "rocky_export"} and not source_path:
+        if kind in {"file", "rocky_export", "stl_mesh"} and not source_path:
             raise ValueError(f"Dataset '{name}' has no source path")
-        if kind == "file" and not Path(source_path).is_absolute():
+        if kind in {"file", "stl_mesh"} and not Path(source_path).is_absolute():
             raise ValueError(f"Dataset '{name}' must use an absolute file path")
         if kind == "rocky_export" and not Path(source_path).is_absolute():
             raise ValueError(f"Dataset '{name}' must use an absolute Rocky export folder path")
