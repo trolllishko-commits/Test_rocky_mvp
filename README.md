@@ -10,6 +10,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 
 - **Project Explorer (left):** loaded datasets and sources.
 - **Pipeline (left):** ordered, non-destructive filters that can be enabled, disabled, removed, saved as a recipe, and reused.
+- **Export presets:** repeatable column selection and time-window filters, saved and loaded as JSON templates.
 - **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric field coloring, point-size control, and bounded rendering.
 - **Plots (center):** generic XY plots from any numeric fields.
 - **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
@@ -41,7 +42,7 @@ Examples:
     material in ['Material A', 'Material B']
     col('Coordinate : X') >= 0
 
-Arbitrary Python execution, attribute access, imports, and function calls are not allowed. Pipeline recipes are stored as JSON and can be reused on another dataset with compatible field names.
+Arbitrary Python execution, attribute access, imports, and function calls are not allowed. Pipeline recipes are stored as JSON and can be reused on another dataset with compatible field names. Export presets independently store selected fields and optional time bounds.
 
 ## Rocky DEM 2025 R1 SP00 bridge
 
