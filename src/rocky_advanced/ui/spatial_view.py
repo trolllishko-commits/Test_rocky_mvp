@@ -109,7 +109,9 @@ class SpatialView(QWidget):
 
     def set_frame(self, frame: pd.DataFrame | None) -> None:
         self.frame = frame
-        columns = [] if frame is None else [str(c) for c in frame.columns]
+        columns = [] if frame is None else [
+            str(c) for c in frame.select_dtypes(include="number").columns
+        ]
 
         for combo in (self.x_col, self.y_col, self.z_col):
             previous = combo.currentText()
