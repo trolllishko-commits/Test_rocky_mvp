@@ -3,6 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from threading import Event
 
+import numpy as np
+import pandas as pd
+
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
 from rocky_advanced.core.io import (
@@ -10,6 +13,7 @@ from rocky_advanced.core.io import (
     load_export_folder,
     read_table,
 )
+from rocky_advanced.core.mesh_io import read_stl
 
 
 class ImportSignals(QObject):
@@ -62,17 +66,36 @@ class ImportWorker(QRunnable):
                         f"Файл {index}/{len(self.paths)}: {file_path.name}"
                     )
                     try:
-                        frame = read_table(
-                            file_path,
-                            cancel_event=self.cancel_event,
-                            progress_callback=self.signals.progress.emit,
-                        )
+                        geometry = None
+                        if file_path.suffix.lower() == ".stl":
+                            self.signals.progress.emit(f"Чтение STL-геометрии: {file_path.name}")
+                            vertices, faces = read_stl(file_path)
+                            frame = pd.DataFrame(vertices, columns=["x", "y", "z"])
+                            frame.insert(0, "vertex_id", np.arange(len(frame), dtype=np.int64))
+                            frame["triangle_id"] = np.arange(len(frame), dtype=np.int64) // 3
+                            frame["vertex_in_triangle"] = np.arange(len(frame), dtype=np.int8) % 3
+                            geometry = {
+                                "kind": "stl",
+                                "vertices": vertices,
+                                "faces": faces,
+                                "units": "unspecified",
+                            }
+                        else:
+                            frame = read_table(
+                                file_path,
+                                cancel_event=self.cancel_event,
+                                progress_callback=self.signals.progress.emit,
+                            )
                         name = file_path.stem
                         counter = 2
                         while name in tables:
                             name = f"{file_path.stem} ({counter})"
                             counter += 1
-                        tables[name] = frame
+                        tables[name] = {
+                            "frame": frame,
+                            "geometry": geometry,
+                            "source_path": str(file_path),
+                        }
                         sources[name] = str(file_path)
                     except ImportCancelled:
                         raise
@@ -89,23 +112,28 @@ class ImportWorker(QRunnable):
                     + (f"\n{details}" if details else "")
                 )
             datasets = []
-            for name, frame in tables.items():
+            for name, item in tables.items():
+                frame = item["frame"] if isinstance(item, dict) and "frame" in item else item
+                geometry = item.get("geometry") if isinstance(item, dict) else None
                 if self.folder_mode:
                     datasets.append({
                         "name": name,
                         "frame": frame,
+                        "geometry": geometry,
                         "source": sources.get(name, ""),
                         "source_kind": "rocky_export",
                         "source_path": root,
                         "source_key": name,
                     })
                 else:
+                    source_path = sources.get(name, "")
                     datasets.append({
                         "name": name,
                         "frame": frame,
-                        "source": sources.get(name, ""),
-                        "source_kind": "file",
-                        "source_path": sources.get(name, ""),
+                        "geometry": geometry,
+                        "source": source_path,
+                        "source_kind": "stl_mesh" if geometry is not None else "file",
+                        "source_path": source_path,
                         "source_key": "",
                     })
             self.signals.finished.emit({
