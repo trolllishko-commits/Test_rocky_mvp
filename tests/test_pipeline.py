@@ -57,3 +57,49 @@ def test_disabled_pipeline_step_is_ignored():
     step = pipeline.add_filter("diameter >= 0.3")
     step.enabled = False
     assert len(pipeline.apply(sample_frame())) == 4
+
+
+
+def test_calculator_expression_creates_derived_field_and_filter_uses_it():
+    frame = pd.DataFrame({
+        "vx": [3.0, 0.0, 6.0],
+        "vy": [4.0, 2.0, 8.0],
+    })
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("speed", "sqrt(vx**2 + vy**2)")
+    pipeline.add_filter("speed >= 5")
+    result = pipeline.apply(frame)
+    assert result["speed"].tolist() == pytest.approx([5.0, 10.0])
+    assert result.index.tolist() == [0, 2]
+    assert "speed" not in frame.columns
+
+
+def test_calculator_supports_exact_column_names_and_abs():
+    frame = pd.DataFrame({"Coordinate : X": [-2.0, 3.0]})
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("absolute_x", "abs(col('Coordinate : X'))")
+    assert pipeline.apply(frame)["absolute_x"].tolist() == [2.0, 3.0]
+
+
+def test_calculator_rejects_unapproved_functions():
+    frame = sample_frame()
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("unsafe", "__import__('os').system('whoami')")
+    with pytest.raises(FilterExpressionError):
+        pipeline.apply(frame)
+
+
+def test_calculator_rejects_overwriting_source_field():
+    frame = sample_frame()
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("diameter", "diameter * 2")
+    with pytest.raises(FilterExpressionError, match="already exists"):
+        pipeline.apply(frame)
+
+
+def test_pipeline_recipe_roundtrip_preserves_calculated_fields():
+    frame = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+    pipeline = DataPipeline()
+    pipeline.add_derived_field("double_x", "x * 2")
+    restored = DataPipeline.from_dict(pipeline.to_dict())
+    assert restored.apply(frame)["double_x"].tolist() == [2.0, 4.0, 6.0]
