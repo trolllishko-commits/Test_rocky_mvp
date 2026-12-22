@@ -73,10 +73,12 @@ class ParticleAnalysisPage(QWidget):
         self.y_col = QComboBox()
         self.z_col = QComboBox()
         self.length_unit = QComboBox()
+        self.length_unit.addItem("Выберите единицы…", None)
         self.length_unit.addItem("m", 1.0)
         self.length_unit.addItem("mm", 1e-3)
         self.length_unit.addItem("cm", 1e-2)
         self.time_unit = QComboBox()
+        self.time_unit.addItem("Выберите единицы…", None)
         self.time_unit.addItem("s", 1.0)
         self.time_unit.addItem("ms", 1e-3)
         self.time_unit.addItem("min", 60.0)
@@ -160,6 +162,13 @@ class ParticleAnalysisPage(QWidget):
             QMessageBox.information(self, "Нет данных", "Сначала импортируйте таблицу или папку Rocky.")
             return
         try:
+            length_factor = self.length_unit.currentData()
+            time_factor = self.time_unit.currentData()
+            if length_factor is None or time_factor is None:
+                raise ValueError(
+                    "Укажите единицы координат и времени по настройкам исходной модели. "
+                    "Программа не определяет их автоматически по названию столбцов."
+                )
             self.derived = derive_particle_kinematics(
                 self.dataset,
                 self.id_col.currentText(),
@@ -167,8 +176,8 @@ class ParticleAnalysisPage(QWidget):
                 self.x_col.currentText(),
                 self.y_col.currentText(),
                 self.z_col.currentText(),
-                length_unit_to_m=float(self.length_unit.currentData()),
-                time_unit_to_s=float(self.time_unit.currentData()),
+                length_unit_to_m=float(length_factor),
+                time_unit_to_s=float(time_factor),
             )
             self.summary = summarize_trajectories(
                 self.derived,
@@ -268,10 +277,12 @@ class VibrationAnalysisPage(QWidget):
         self.time_col = QComboBox()
         self.displacement_col = QComboBox()
         self.time_unit = QComboBox()
+        self.time_unit.addItem("Выберите единицы…", None)
         self.time_unit.addItem("s", 1.0)
         self.time_unit.addItem("ms", 1e-3)
         self.time_unit.addItem("min", 60.0)
         self.length_unit = QComboBox()
+        self.length_unit.addItem("Выберите единицы…", None)
         self.length_unit.addItem("m", 1.0)
         self.length_unit.addItem("mm", 1e-3)
         self.length_unit.addItem("cm", 1e-2)
@@ -351,8 +362,15 @@ class VibrationAnalysisPage(QWidget):
         try:
             t = pd.to_numeric(self.dataset[self.time_col.currentText()], errors="coerce").to_numpy(dtype=float)
             x = pd.to_numeric(self.dataset[self.displacement_col.currentText()], errors="coerce").to_numpy(dtype=float)
-            time_factor = float(self.time_unit.currentData())
-            length_factor = float(self.length_unit.currentData())
+            time_factor = self.time_unit.currentData()
+            length_factor = self.length_unit.currentData()
+            if time_factor is None or length_factor is None:
+                raise ValueError(
+                    "Укажите единицы временного ряда и перемещения по настройкам исходной модели. "
+                    "Программа не определяет их автоматически по названию столбцов."
+                )
+            time_factor = float(time_factor)
+            length_factor = float(length_factor)
             self.result = vibration_spectrum_metrics(
                 t, x, time_unit_to_s=time_factor, length_unit_to_m=length_factor
             )
