@@ -144,7 +144,6 @@ class SpatialView(QWidget):
 
         for combo in (self.x_col, self.y_col, self.z_col, self.color_col, self.size_col):
             combo.currentTextChanged.connect(self._selection_changed)
-        self.mesh_scale.valueChanged.connect(self._selection_changed)
 
     def set_frame(self, frame: pd.DataFrame | None, geometry: dict | None = None) -> None:
         self.frame = frame
@@ -229,6 +228,7 @@ class SpatialView(QWidget):
                 self.manual_mesh_data,
                 label=Path(path).name,
             )
+            self.refresh()
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка чтения STL", str(exc))
 
@@ -344,71 +344,30 @@ class SpatialView(QWidget):
         self.notice.setText(f"STL-геометрия: {Path(self.mesh_path).name if self.mesh_path else 'загружена'}. Треугольников: {len(self.mesh_faces):,}. Облако частиц ещё не загружено.")
         return True
 
-    def _clear_view(self) -> None:
+    def _clear_view(self, *, include_mesh: bool = False) -> None:
         if OPENGL_AVAILABLE:
             if self.scatter is not None:
                 self.view.removeItem(self.scatter)
                 self.scatter = None
-            if self.mesh_item is not None:
+            if include_mesh and self.mesh_item is not None:
                 self.view.removeItem(self.mesh_item)
                 self.mesh_item = None
         else:
             self.view.clear()
 
     def _refresh_mesh(self) -> None:
-        self._clear_view()
-        try:
-            vertices = np.asarray(self.geometry.get("vertices"), dtype=float)
-            faces = np.asarray(self.geometry.get("faces"), dtype=np.int64)
-            if vertices.ndim != 2 or vertices.shape[1] != 3:
-                raise ValueError("STL vertices must have shape (N, 3)")
-            if faces.ndim != 2 or faces.shape[1] != 3 or len(faces) == 0:
-                raise ValueError("STL faces must have shape (M, 3) and be non-empty")
-            if not np.isfinite(vertices).all():
-                raise ValueError("STL contains non-finite coordinates")
-            if faces.min() < 0 or faces.max() >= len(vertices):
-                raise ValueError("STL face index is outside the vertex array")
-            scale = float(self.mesh_scale.value())
-            scaled = vertices * scale
-            minimum = scaled.min(axis=0)
-            maximum = scaled.max(axis=0)
-            span = np.maximum(maximum - minimum, 1e-9)
-            center = (minimum + maximum) / 2.0
-            display_vertices = scaled - center
-            max_faces = 250_000
-            displayed_faces = faces
-            if len(faces) > max_faces:
-                indices = np.linspace(0, len(faces) - 1, num=max_faces, dtype=np.int64)
-                displayed_faces = faces[indices]
-            if OPENGL_AVAILABLE:
-                mesh_data = gl.MeshData(vertexes=display_vertices, faces=displayed_faces)
-                self.mesh_item = gl.GLMeshItem(
-                    meshdata=mesh_data,
-                    color=(0.45, 0.67, 0.9, 0.85),
-                    shader="shaded",
-                    smooth=False,
-                    drawEdges=True,
-                    drawFaces=True,
+        if self.mesh_vertices is None or self.mesh_faces is None:
+            try:
+                self._set_mesh_data(self.geometry, label="Геометрия набора")
+            except Exception as exc:
+                self.notice.setText(f"Не удалось загрузить STL-геометрию: {exc}")
+                return
+        if self._show_mesh_only():
+            if self.geometry is not None:
+                self.notice.setText(
+                    f"STL-геометрия набора. Треугольников: {len(self.mesh_faces):,}. "
+                    "Единицы STL не заданы; масштаб задаётся вручную."
                 )
-                self.view.addItem(self.mesh_item)
-                self.view.opts["center"] = QVector3D(0.0, 0.0, 0.0)
-                self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
-                self.grid.resetTransform()
-                self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
-                self.grid.setSpacing(x=max(float(span[0] / 10), 1e-4), y=max(float(span[1] / 10), 1e-4))
-                self.axis.setSize(x=float(span[0] * 0.5 + 0.1), y=float(span[1] * 0.5 + 0.1), z=float(span[2] * 0.5 + 0.1))
-            else:
-                self.view.clear()
-                self.view.plot(scaled[:, 0], scaled[:, 1], pen=None, symbol="o", symbolSize=2)
-                self.view.setLabel("bottom", "X")
-                self.view.setLabel("left", "Y")
-            shown_note = f"; отображено {len(displayed_faces):,} из {len(faces):,} треугольников"
-            unit_note = "Единицы STL не заданы; используется исходная система координат"
-            if scale != 1.0:
-                unit_note += f", масштаб ×{scale:g}"
-            self.notice.setText(f"STL-поверхность: {len(vertices):,} вершин{shown_note}. {unit_note}.")
-        except Exception as exc:
-            self.notice.setText(f"Не удалось отобразить STL-геометрию: {exc}")
 
     def _map_colors(self, rows: np.ndarray) -> tuple[np.ndarray, str]:
         count = len(rows)
