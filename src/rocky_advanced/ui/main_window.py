@@ -36,7 +36,9 @@ from PySide6.QtWidgets import (
 from rocky_advanced.core.analysis import numeric_summary, time_column
 from rocky_advanced.core.io import SUPPORTED, load_export_folder, read_table
 from rocky_advanced.core.pipeline import DataPipeline, FilterExpressionError, filter_frame
+from rocky_advanced.core.export_presets import export_with_preset
 from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage, VibrationAnalysisPage
+from rocky_advanced.ui.export_dialog import ExportDialog
 from rocky_advanced.ui.comparison_page import ComparisonPage
 from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 from rocky_advanced.ui.data_model import DataFrameTableModel
@@ -218,7 +220,7 @@ class MainWindow(QMainWindow):
         self.action_open_file.triggered.connect(self.open_file)
         self.action_open_folder = QAction("Импорт папки Rocky…", self)
         self.action_open_folder.triggered.connect(self.open_folder)
-        self.action_export = QAction("Экспорт отфильтрованных данных…", self)
+        self.action_export = QAction("Экспорт выбранных данных…", self)
         self.action_export.triggered.connect(self.export_filtered_data)
         self.action_save_recipe = QAction("Сохранить Pipeline как шаблон…", self)
         self.action_save_recipe.triggered.connect(self.save_pipeline_recipe)
@@ -755,24 +757,28 @@ class MainWindow(QMainWindow):
         if self.active_dataset is None:
             QMessageBox.information(self, "Нет данных", "Сначала импортируйте набор данных.")
             return
-        path, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Экспорт отфильтрованных данных",
-            f"{self.active_dataset.replace('/', '_')}_filtered.csv",
-            "CSV (*.csv);;Excel (*.xlsx);;Parquet (*.parquet)",
-        )
-        if not path:
+        frame = self._filtered_data()
+        dialog = ExportDialog(frame, self)
+        if dialog.exec() != dialog.Accepted:
             return
         try:
-            frame = self._filtered_data()
+            preset = dialog.preset()
+            path, selected_filter = QFileDialog.getSaveFileName(
+                self,
+                "Экспорт выбранных данных",
+                f"{self.active_dataset.replace('/', '_')}_export.csv",
+                "CSV (*.csv);;Excel (*.xlsx);;Parquet (*.parquet)",
+            )
+            if not path:
+                return
             suffix = Path(path).suffix.lower()
-            if suffix == ".xlsx":
-                frame.to_excel(path, index=False)
-            elif suffix == ".parquet":
-                frame.to_parquet(path, index=False)
-            else:
-                frame.to_csv(path, index=False, encoding="utf-8-sig")
-            self.statusBar().showMessage(f"Экспортировано {len(frame):,} строк: {path}")
+            if not suffix:
+                path += ".csv"
+            export_with_preset(frame, path, preset)
+            exported = preset.apply(frame)
+            self.statusBar().showMessage(
+                f"Экспортировано {len(exported):,} строк и {len(exported.columns):,} полей: {path}"
+            )
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка экспорта", str(exc))
 
