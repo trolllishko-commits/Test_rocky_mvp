@@ -158,6 +158,7 @@ class FlowAnalysisPage(QWidget):
         if frame is not None:
             self.mass_col.addItems([str(c) for c in frame.columns])
         self.mass_col.blockSignals(False)
+        self.mass_unit.setEnabled(self.mass_col.currentIndex() > 0)
         if frame is None:
             self.status.setText("Нет активного набора данных.")
             self.table.clear()
