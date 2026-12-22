@@ -16,6 +16,7 @@ The UI follows established engineering post-processing patterns from EDEM Analys
 - **Background import:** several files can be selected at once; CSV and Parquet are read in chunks on a worker thread with progress messages and cancellation. The final dataset is currently materialized in memory; lazy querying is a later milestone.
 - **Generic plots:** display multiple numeric Y fields against one X field on a shared chart.
 - **Spatial View (center):** interactive 3D point-cloud viewport with coordinate mapping, numeric/categorical field coloring, point-size mapping, and bounded rendering.
+- **Data profiling:** global duplicate/missing-cell rates, memory footprint and per-field summaries including data type, uniqueness, finite values, quantiles and frequent categories.
 - **Spatial selections:** reusable box, sphere, finite cylinder, and plane half-space ROIs with JSON presets and selected-row export.
 - **Plots (center):** generic XY plots from any numeric fields.
 - **Data Inspector (bottom):** table preview for the active time step or filtered dataset.
