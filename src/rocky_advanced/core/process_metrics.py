@@ -269,3 +269,118 @@ def segregation_profile(
         "segregation_index_pct": index_pct,
     }
     return profile, metrics
+
+
+
+def particle_partition_curve(
+    frame: pd.DataFrame,
+    diameter_col: str,
+    product_col: str,
+    *,
+    undersize_value=None,
+    bins: int = 20,
+    weights_col: str | None = None,
+) -> tuple[pd.DataFrame, dict[str, float | int]]:
+    """Build P(particle reports to undersize | particle size) partition curve.
+
+    d25, d50 and d75 are interpolated on binned undersize recovery. The
+    imperfection is (d25-d75)/(2*d50). Values are NaN if a target probability
+    is not crossed by the measured curve.
+    """
+    required = [diameter_col, product_col]
+    missing = [name for name in required if name not in frame.columns]
+    if missing:
+        raise KeyError("Missing required columns: " + ", ".join(missing))
+    if weights_col is not None and weights_col not in frame.columns:
+        raise KeyError(weights_col)
+    if bins < 2:
+        raise ValueError("bins must be at least 2")
+
+    diameter = pd.to_numeric(frame[diameter_col], errors="coerce")
+    product = frame[product_col]
+    if undersize_value is None:
+        if pd.api.types.is_bool_dtype(product):
+            is_undersize = product.astype("boolean")
+        else:
+            unique = list(product.dropna().unique())
+            if set(unique).issubset({0, 1, 0.0, 1.0}):
+                is_undersize = product == 1
+            else:
+                raise ValueError("Specify undersize_value for a non-boolean product column")
+    else:
+        is_undersize = product.astype(str) == str(undersize_value)
+
+    data = pd.DataFrame({
+        "diameter": diameter,
+        "is_undersize": is_undersize.astype("boolean"),
+    })
+    if weights_col is not None:
+        data["weight"] = pd.to_numeric(frame[weights_col], errors="coerce")
+    data = data.replace([np.inf, -np.inf], np.nan).dropna(subset=["diameter", "is_undersize"])
+    data = data[data["diameter"] > 0]
+    if weights_col is None:
+        data["weight"] = 1.0
+    else:
+        data = data.dropna(subset=["weight"])
+        data = data[data["weight"] >= 0]
+    if data.empty:
+        raise ValueError("No valid particle size / product records are available")
+
+    if float(data["diameter"].min()) == float(data["diameter"].max()):
+        center = float(data["diameter"].iloc[0])
+        half_width = max(abs(center) * 1e-6, 1e-12)
+        edges = np.array([center - half_width, center + half_width])
+        data["bin"] = 0
+    else:
+        data["bin"], edges = pd.cut(
+            data["diameter"], bins=bins, labels=False,
+            retbins=True, include_lowest=True,
+        )
+
+    records = []
+    for bin_index, group in data.dropna(subset=["bin"]).groupby("bin", sort=True):
+        total_weight = float(group["weight"].sum())
+        undersize_weight = float(group.loc[group["is_undersize"].astype(bool), "weight"].sum())
+        recovery = undersize_weight / total_weight * 100.0 if total_weight > 0 else np.nan
+        records.append({
+            "bin": int(bin_index),
+            "size_lower": float(edges[int(bin_index)]),
+            "size_upper": float(edges[int(bin_index) + 1]),
+            "size_mid": float((edges[int(bin_index)] + edges[int(bin_index) + 1]) / 2),
+            "particles": int(len(group)),
+            "weight_total": total_weight,
+            "undersize_weight": undersize_weight,
+            "undersize_probability_pct": recovery,
+        })
+    curve = pd.DataFrame(records).sort_values("size_mid").reset_index(drop=True)
+    valid = curve[["size_mid", "undersize_probability_pct"]].dropna()
+    sizes = valid["size_mid"].to_numpy(dtype=float)
+    probabilities = valid["undersize_probability_pct"].to_numpy(dtype=float)
+
+    def crossing(target: float) -> float:
+        for index in range(len(sizes) - 1):
+            y0, y1 = probabilities[index], probabilities[index + 1]
+            if y0 == target:
+                return float(sizes[index])
+            if (y0 - target) * (y1 - target) < 0:
+                fraction = (target - y0) / (y1 - y0)
+                return float(sizes[index] + fraction * (sizes[index + 1] - sizes[index]))
+        if len(sizes) and probabilities[-1] == target:
+            return float(sizes[-1])
+        return float("nan")
+
+    d25 = crossing(25.0)
+    d50 = crossing(50.0)
+    d75 = crossing(75.0)
+    probable_error = (d25 - d75) / 2.0 if np.isfinite(d25) and np.isfinite(d75) else float("nan")
+    imperfection = probable_error / d50 if np.isfinite(probable_error) and np.isfinite(d50) and d50 > 0 else float("nan")
+    metrics = {
+        "particles": int(len(data)),
+        "size_bins": int(len(curve)),
+        "d25": d25,
+        "d50": d50,
+        "d75": d75,
+        "probable_error": probable_error,
+        "imperfection": imperfection,
+    }
+    return curve, metrics
