@@ -77,5 +77,5 @@ def test_read_binary_stl_respects_triangle_limit(tmp_path):
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
     ]))
-    with pytest.raises(ValueError, match="limit is 0"):
+    with pytest.raises(ValueError, match="must be positive"):
         read_stl(path, max_triangles=0)
