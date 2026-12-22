@@ -174,7 +174,7 @@ class ParticleAnalysisPage(QWidget):
             self.path_plot.clear()
             return
         _set_preferred(self.id_col, ("particle_id", "particle id", "id"))
-        _set_preferred(self.time_col, ("time_s", "time", "time (s)", "simulation time", "t"))
+        _set_preferred(self.time_col, ("time_s", "time", "time (s)", "simulation time", "time_step", "timestep", "time step", "t"))
         _set_preferred(self.x_col, ("x", "coordinate : x", "coordinate_x"))
         _set_preferred(self.y_col, ("y", "coordinate : y", "coordinate_y"))
         _set_preferred(self.z_col, ("z", "coordinate : z", "coordinate_z"))
