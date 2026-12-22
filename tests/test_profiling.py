@@ -29,6 +29,7 @@ def test_categorical_profile_reports_top_value_and_unique_count():
     assert row["unique"] == 2
     assert row["top"] == "steel"
     assert row["top_count"] == 2
+    assert row["sample"] == "steel | aluminium"
 
 
 def test_boolean_profile_reports_true_and_false_counts():
