@@ -644,6 +644,8 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        if not Path(path).suffix:
+            path += ".rws"
         try:
             descriptors = []
             for name in self.datasets:
