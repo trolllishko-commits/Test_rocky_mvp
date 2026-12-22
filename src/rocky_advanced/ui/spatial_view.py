@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pyqtgraph as pg
 from PySide6.QtGui import QVector3D
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel,
-    QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel,
+    QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
+
+from rocky_advanced.core.mesh_io import read_stl
 
 try:
     import pyqtgraph.opengl as gl
@@ -45,6 +49,10 @@ class SpatialView(QWidget):
         super().__init__(parent)
         self.frame: pd.DataFrame | None = None
         self.scatter = None
+        self.mesh_vertices: np.ndarray | None = None
+        self.mesh_faces: np.ndarray | None = None
+        self.mesh_item = None
+        self.mesh_path: str | None = None
 
         root = QVBoxLayout(self)
         controls = QHBoxLayout()
@@ -77,6 +85,31 @@ class SpatialView(QWidget):
         self.refresh_button.clicked.connect(self.refresh)
         controls.addWidget(self.refresh_button)
         root.addLayout(controls)
+
+        geometry_controls = QHBoxLayout()
+        self.load_mesh_button = QPushButton("Открыть STL…")
+        self.load_mesh_button.clicked.connect(self.open_mesh)
+        self.mesh_name = QLabel("Геометрия не загружена")
+        self.mesh_name.setMinimumWidth(140)
+        self.mesh_scale = QDoubleSpinBox()
+        self.mesh_scale.setRange(1e-9, 1e9)
+        self.mesh_scale.setDecimals(9)
+        self.mesh_scale.setValue(1.0)
+        self.mesh_scale.setToolTip(
+            "Множитель, переводящий координаты STL в единицы координат частиц. "
+            "STL не содержит надёжной информации о физических единицах."
+        )
+        self.mesh_scale.setEnabled(False)
+        self.mesh_scale.valueChanged.connect(self._mesh_scale_changed)
+        self.remove_mesh_button = QPushButton("Удалить геометрию")
+        self.remove_mesh_button.setEnabled(False)
+        self.remove_mesh_button.clicked.connect(self.remove_mesh)
+        geometry_controls.addWidget(self.load_mesh_button)
+        geometry_controls.addWidget(self.mesh_name, 1)
+        geometry_controls.addWidget(QLabel("Масштаб STL"))
+        geometry_controls.addWidget(self.mesh_scale)
+        geometry_controls.addWidget(self.remove_mesh_button)
+        root.addLayout(geometry_controls)
 
         if OPENGL_AVAILABLE:
             self.view = gl.GLViewWidget()
@@ -166,6 +199,75 @@ class SpatialView(QWidget):
     def _selection_changed(self, *_args) -> None:
         self.refresh()
 
+    def open_mesh(self) -> None:
+        if not OPENGL_AVAILABLE:
+            QMessageBox.information(self, "3D недоступен", "Для наложения STL требуется рабочий OpenGL-драйвер и PyOpenGL.")
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Открыть STL-геометрию", "", "STL mesh (*.stl)")
+        if not path:
+            return
+        try:
+            vertices, faces = read_stl(path)
+            self.mesh_vertices, self.mesh_faces, self.mesh_path = vertices, faces, path
+            self.mesh_name.setText(f"{Path(path).name} ({len(faces):,} треугольников)")
+            self.mesh_name.setToolTip(f"{path}\nЕдиницы STL не определены. Задайте масштаб вручную.")
+            self.mesh_scale.setEnabled(True)
+            self.remove_mesh_button.setEnabled(True)
+            self._update_mesh_item()
+        except Exception as exc:
+            QMessageBox.warning(self, "Ошибка чтения STL", str(exc))
+
+    def _mesh_scale_changed(self, *_args) -> None:
+        self._update_mesh_item()
+
+    def _update_mesh_item(self) -> None:
+        if not OPENGL_AVAILABLE or self.mesh_vertices is None or self.mesh_faces is None:
+            return
+        scaled = self.mesh_vertices * float(self.mesh_scale.value())
+        if not np.isfinite(scaled).all():
+            QMessageBox.warning(self, "Некорректный масштаб STL", "После масштабирования координаты выходят за допустимый диапазон.")
+            return
+        if self.mesh_item is not None:
+            self.view.removeItem(self.mesh_item)
+        mesh_data = gl.MeshData(vertexes=scaled, faces=self.mesh_faces)
+        self.mesh_item = gl.GLMeshItem(
+            meshdata=mesh_data, smooth=False, drawEdges=False, drawFaces=True,
+            color=(0.72, 0.77, 0.84, 0.30), shader="shaded", glOptions="translucent",
+        )
+        self.view.addItem(self.mesh_item)
+        self.refresh()
+
+    def remove_mesh(self) -> None:
+        if OPENGL_AVAILABLE and self.mesh_item is not None:
+            self.view.removeItem(self.mesh_item)
+        self.mesh_vertices = self.mesh_faces = self.mesh_item = self.mesh_path = None
+        self.mesh_name.setText("Геометрия не загружена")
+        self.mesh_name.setToolTip("")
+        self.mesh_scale.setEnabled(False)
+        self.remove_mesh_button.setEnabled(False)
+        self.refresh()
+
+    def _show_mesh_only(self) -> bool:
+        if not OPENGL_AVAILABLE or self.mesh_vertices is None:
+            return False
+        vertices = self.mesh_vertices * float(self.mesh_scale.value())
+        if not np.isfinite(vertices).all() or not len(vertices):
+            return False
+        minimum, maximum = vertices.min(axis=0), vertices.max(axis=0)
+        center = (minimum + maximum) / 2.0
+        span = np.maximum(maximum - minimum, 1e-6)
+        if self.mesh_item is not None:
+            self.mesh_item.resetTransform()
+            self.mesh_item.translate(-float(center[0]), -float(center[1]), -float(center[2]))
+        self.view.opts["center"] = QVector3D(float(center[0]), float(center[1]), float(center[2]))
+        self.view.opts["distance"] = float(max(span) * 2.5 + 0.1)
+        self.grid.resetTransform()
+        self.grid.setSize(x=float(span[0] * 1.2 + 0.1), y=float(span[1] * 1.2 + 0.1))
+        self.grid.setSpacing(x=max(float(span[0] / 10), 1e-4), y=max(float(span[1] / 10), 1e-4))
+        self.axis.setSize(x=float(span[0] * 0.5 + 0.1), y=float(span[1] * 0.5 + 0.1), z=float(span[2] * 0.5 + 0.1))
+        self.notice.setText(f"STL-геометрия: {Path(self.mesh_path).name if self.mesh_path else 'загружена'}. Треугольников: {len(self.mesh_faces):,}. Облако частиц ещё не загружено.")
+        return True
+
     def _clear_view(self) -> None:
         if OPENGL_AVAILABLE:
             if self.scatter is not None:
@@ -226,12 +328,16 @@ class SpatialView(QWidget):
 
     def refresh(self) -> None:
         if self.frame is None or self.frame.empty:
+            if self._show_mesh_only():
+                return
             self._clear_view()
             self.notice.setText("Нет данных для пространственного отображения.")
             return
 
         names = [self.x_col.currentText(), self.y_col.currentText(), self.z_col.currentText()]
         if any(not name for name in names):
+            if self._show_mesh_only():
+                return
             self._clear_view()
             self.notice.setText("Выберите три координатных столбца для пространственного отображения.")
             return
@@ -247,6 +353,8 @@ class SpatialView(QWidget):
         source_rows = np.flatnonzero(valid)
         xyz = xyz[valid]
         if not len(xyz):
+            if self._show_mesh_only():
+                return
             self._clear_view()
             self.notice.setText("Выбранные координаты не содержат конечных числовых значений.")
             return
@@ -259,6 +367,11 @@ class SpatialView(QWidget):
 
         minimum = xyz.min(axis=0)
         maximum = xyz.max(axis=0)
+        if self.mesh_vertices is not None:
+            mesh_xyz = self.mesh_vertices * float(self.mesh_scale.value())
+            if np.isfinite(mesh_xyz).all() and len(mesh_xyz):
+                minimum = np.minimum(minimum, mesh_xyz.min(axis=0))
+                maximum = np.maximum(maximum, mesh_xyz.max(axis=0))
         center = (minimum + maximum) / 2.0
         span = np.maximum(maximum - minimum, 1e-6)
         normalized = xyz - center
@@ -266,6 +379,9 @@ class SpatialView(QWidget):
         sizes, size_note = self._map_sizes(source_rows)
 
         if OPENGL_AVAILABLE:
+            if self.mesh_item is not None:
+                self.mesh_item.resetTransform()
+                self.mesh_item.translate(-float(center[0]), -float(center[1]), -float(center[2]))
             if self.scatter is not None:
                 self.view.removeItem(self.scatter)
             self.scatter = gl.GLScatterPlotItem(
