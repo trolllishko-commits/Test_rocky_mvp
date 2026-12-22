@@ -136,6 +136,8 @@ class ExportDialog(QDialog):
             if self.columns_list.item(index).checkState() == Qt.Checked
         ]
         all_count = self.columns_list.count()
+        if not selected:
+            raise ValueError("Выберите хотя бы одно поле для экспорта")
         columns = [] if len(selected) == all_count else selected
         time_col = self.time_column.currentData()
         preset = ExportPreset(
