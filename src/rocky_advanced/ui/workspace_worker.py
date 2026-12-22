@@ -4,6 +4,9 @@ from collections import defaultdict
 from pathlib import Path
 from threading import Event
 
+import numpy as np
+import pandas as pd
+
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
 from rocky_advanced.core.demo_data import create_demo_datasets
@@ -12,6 +15,7 @@ from rocky_advanced.core.io import (
     load_export_folder,
     read_table,
 )
+from rocky_advanced.core.mesh_io import read_stl
 
 
 class WorkspaceLoadSignals(QObject):
@@ -70,6 +74,33 @@ class WorkspaceLoadWorker(QRunnable):
                         })
                     except ImportCancelled:
                         raise
+                    except Exception as exc:
+                        warnings.append(f"{path}: {exc}")
+                elif kind == "stl_mesh":
+                    path = Path(source_path)
+                    if not path.is_file():
+                        warnings.append(
+                            f"{descriptor.get('name', path.name)}: STL source file not found: {path}"
+                        )
+                        continue
+                    try:
+                        self.signals.progress.emit(f"Восстановление STL-геометрии: {path.name}")
+                        vertices, faces = read_stl(path)
+                        frame = pd.DataFrame(vertices, columns=["x", "y", "z"])
+                        frame.insert(0, "vertex_id", np.arange(len(frame), dtype=np.int64))
+                        frame["triangle_id"] = np.arange(len(frame), dtype=np.int64) // 3
+                        frame["vertex_in_triangle"] = np.arange(len(frame), dtype=np.int8) % 3
+                        loaded.append({
+                            **descriptor,
+                            "frame": frame,
+                            "geometry": {
+                                "kind": "stl",
+                                "vertices": vertices,
+                                "faces": faces,
+                                "units": "unspecified",
+                            },
+                            "source": str(path),
+                        })
                     except Exception as exc:
                         warnings.append(f"{path}: {exc}")
                 elif kind == "demo":
