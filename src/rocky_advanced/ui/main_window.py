@@ -8,6 +8,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,QMessageBox,QTabWidget,QComboBox,QTableWidget,QTableWidgetItem,QSplitter,QFrame,QStatusBar,QSpinBox,QFormLayout)
 from rocky_advanced.core.analysis import numeric_summary,size_distribution,mixing_metrics,time_column
 from rocky_advanced.core.io import read_table,load_export_folder
+from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage,VibrationAnalysisPage
 
 STYLE="""
 QMainWindow,QWidget{background:#101827;color:#e5e7eb;font-family:Segoe UI;font-size:10pt}
@@ -40,7 +41,9 @@ class MainWindow(QMainWindow):
   self.size_page=QWidget();sz=QVBoxLayout(self.size_page);form=QHBoxLayout();form.addWidget(QLabel("Колонка размера"));self.size_col=QComboBox();form.addWidget(self.size_col);form.addWidget(QLabel("Интервалы"));self.bins=QSpinBox();self.bins.setRange(5,200);self.bins.setValue(30);form.addWidget(self.bins);btn=QPushButton("Рассчитать распределение");btn.clicked.connect(self.calc_size);form.addWidget(btn);sz.addLayout(form);self.size_table=QTableWidget();sz.addWidget(self.size_table);self.tabs.addTab(self.size_page,"Гранулометрия")
   self.mix_page=QWidget();mx=QVBoxLayout(self.mix_page);mf=QFormLayout();self.mix_col=QComboBox();mf.addRow("Колонка концентрации / состава",self.mix_col);mb=QPushButton("Рассчитать CV смешивания");mb.clicked.connect(self.calc_mix);mf.addRow(mb);mx.addLayout(mf);self.mix_result=QLabel("Выберите колонку с измерениями состава смеси.");self.mix_result.setStyleSheet("font-size:16pt;padding:20px");mx.addWidget(self.mix_result);mx.addStretch();self.tabs.addTab(self.mix_page,"Смешивание")
   self.compare_page=QWidget();cp=QVBoxLayout(self.compare_page);self.compare_note=QLabel("Загрузите второй CSV/XLSX через меню импорта сравнения в следующем обновлении. Сейчас доступен импорт одного набора данных.");self.compare_note.setWordWrap(True);cp.addWidget(self.compare_note);self.tabs.addTab(self.compare_page,"Сравнение")
-  self.report_page=QWidget();rp=QVBoxLayout(self.report_page);rp.addWidget(QLabel("Экспорт исходной таблицы и статистики доступен через меню Файл. PDF-отчёт будет добавлен после утверждения состава инженерных показателей."));rp.addStretch();self.tabs.addTab(self.report_page,"Отчёты")
+  self.particle_page=ParticleAnalysisPage();self.tabs.addTab(self.particle_page,"Движение частиц")
+  self.vibration_page=VibrationAnalysisPage();self.tabs.addTab(self.vibration_page,"Вибрации и FFT")
+  self.report_page=QWidget();rp=QVBoxLayout(self.report_page);rp.addWidget(QLabel("Экспорт исходной таблицы и статистики доступен через меню Файл. Инженерные отчёты будут расширяться по мере добавления проверенных расчётных модулей."));rp.addStretch();self.tabs.addTab(self.report_page,"Отчёты")
   self.setCentralWidget(root);self.setStatusBar(QStatusBar())
  def _demo(self):
   import numpy as np
@@ -74,6 +77,7 @@ class MainWindow(QMainWindow):
   for i in range(len(st)):
    for j,c in enumerate(st.columns):self.stats_table.setItem(i,j,QTableWidgetItem(str(st.iloc[i,j])))
   self.stats_table.resizeColumnsToContents();self.plot_series(self.series.currentText())
+  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df)
  def plot_series(self,name):
   self.chart.clear();df=self.tables.get(self.active)
   if df is None or name not in df:return
