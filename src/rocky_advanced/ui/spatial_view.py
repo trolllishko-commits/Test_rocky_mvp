@@ -417,9 +417,14 @@ class SpatialView(QWidget):
             )
             self._set_camera_and_axes(center, span)
         else:
+            sample_count = min(len(vertices), 100_000)
+            sample_indices = np.linspace(
+                0, len(vertices) - 1, num=sample_count, dtype=np.int64
+            )
+            preview = vertices[sample_indices]
             self.view.plot(
-                vertices[:, 0],
-                vertices[:, 1],
+                preview[:, 0],
+                preview[:, 1],
                 pen=None,
                 symbol="o",
                 symbolSize=2,
