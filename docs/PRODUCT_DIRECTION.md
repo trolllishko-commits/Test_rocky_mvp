@@ -36,12 +36,14 @@ The primary workflow is:
 
 - Project Explorer: all loaded files, datasets, and data entities.
 - Processing Pipeline: ordered filters and future modifiers; steps can be enabled/disabled, removed, saved, loaded, and reused.
-- Spatial View: 3D particle/point cloud display, field coloring, camera control, and later geometry, clipping, and picking.
+- Spatial Selections: reusable box, sphere, cylinder, and plane half-space regions for point/particle datasets.
+- Spatial View: 3D particle/point cloud display, numeric and categorical field coloring, point-size mapping, camera control, and later geometry, clipping, and picking.
 - Plot Workspace: generic XY plots, multiple curves, derived values, plot layouts, and export.
 - Data Inspector: tabular access to the data currently selected in the pipeline/time step.
 - Properties / Information: field types, row counts, missing values, numeric ranges, units and provenance when known.
 - Time Controller: step selection and playback for transient datasets.
-- Export Presets: repeatable field/entity/time selections and batch export.
+- Export Presets: repeatable field/entity/time selections, time-window filtering, and batch export.
+- Multi-curve plots: compare several numeric fields against a shared X axis.
 - Run Comparison: align and compare selected datasets using explicit time/field choices.
 
 ### Optional analysis tools
