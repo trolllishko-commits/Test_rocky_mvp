@@ -7,15 +7,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, QTimer, QThreadPool
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QCompleter,
     QDockWidget,
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QProgressDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -47,6 +49,7 @@ from rocky_advanced.ui.granulometry_page import GranulometryPage
 from rocky_advanced.ui.plot_page import PlotPage
 from rocky_advanced.ui.spatial_view import SpatialView
 from rocky_advanced.ui.spatial_selection_page import SpatialSelectionPage
+from rocky_advanced.ui.import_worker import ImportWorker
 
 
 STYLE = """
@@ -205,6 +208,8 @@ class MainWindow(QMainWindow):
         self.current_time_column: str | None = None
         self.time_values: list[float] = []
         self.current_time_index = 0
+        self.import_worker: ImportWorker | None = None
+        self.import_dialog: QProgressDialog | None = None
 
         self._create_actions()
         self._build_workspace()
@@ -234,6 +239,11 @@ class MainWindow(QMainWindow):
         self.action_exit.triggered.connect(self.close)
         self.action_reset_filter = QAction("Сбросить Pipeline активного набора", self)
         self.action_reset_filter.triggered.connect(self.reset_pipeline)
+        self.action_command_search = QAction("Быстрый поиск команд", self)
+        self.action_command_search.setShortcut(QKeySequence("Ctrl+K"))
+        self.action_command_search.setShortcutContext(Qt.WindowShortcut)
+        self.action_command_search.triggered.connect(self.focus_command_search)
+        self.addAction(self.action_command_search)
 
     def _build_workspace(self) -> None:
         central = QWidget()
@@ -441,6 +451,33 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
         toolbar.addAction(self.action_export)
         toolbar.addAction(self.action_save_recipe)
+        toolbar.addSeparator()
+        self.command_search = QLineEdit()
+        self.command_search.setPlaceholderText("Команды…  Ctrl+K")
+        self.command_search.setClearButtonEnabled(True)
+        self.command_search.setMaximumWidth(290)
+        self.quick_commands = {
+            "Импорт таблицы…": self.open_file,
+            "Импорт папки Rocky…": self.open_folder,
+            "Экспорт выбранных данных…": self.export_filtered_data,
+            "3D View": lambda: self.workspace_tabs.setCurrentWidget(self.spatial_view),
+            "Графики": lambda: self.workspace_tabs.setCurrentWidget(self.plot_page),
+            "Обзор данных": lambda: self.workspace_tabs.setCurrentWidget(self.overview_page),
+            "Инструменты анализа": lambda: self.workspace_tabs.setCurrentWidget(self.analysis_page),
+            "Сравнение расчётов": lambda: self.workspace_tabs.setCurrentWidget(self.comparison_page),
+            "Проводник проекта": lambda: self.explorer_dock.setVisible(True),
+            "Pipeline": lambda: (self.explorer_dock.setVisible(True), self.explorer_tabs.setCurrentIndex(1)),
+            "Свойства": lambda: self.properties_dock.setVisible(True),
+            "Data Inspector": lambda: self.inspector_dock.setVisible(True),
+            "Сбросить Pipeline": self.reset_pipeline,
+        }
+        completer = QCompleter(list(self.quick_commands), self)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        self.command_search.setCompleter(completer)
+        self.command_search.returnPressed.connect(self._execute_quick_command)
+        completer.activated.connect(self._execute_quick_command)
+        toolbar.addWidget(self.command_search)
         self.addToolBar(Qt.TopToolBarArea, toolbar)
 
     # ------------------------------------------------------------------
@@ -465,47 +502,128 @@ class MainWindow(QMainWindow):
 
     def open_file(self) -> None:
         extensions = " ".join(f"*{suffix}" for suffix in sorted(SUPPORTED))
-        path, _ = QFileDialog.getOpenFileName(
+        paths, _ = QFileDialog.getOpenFileNames(
             self, "Импорт данных", "", f"Поддерживаемые таблицы ({extensions})"
         )
-        if not path:
-            return
-        try:
-            frame = read_table(path)
-            name = self._add_dataset(Path(path).stem, frame, path)
-            self._refresh_project_tree()
-            self._activate_dataset(name)
-            self.statusBar().showMessage(f"Импортировано {len(frame):,} строк из {path}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Ошибка импорта", str(exc))
+        if paths:
+            self._start_import(paths, folder_mode=False)
 
     def open_folder(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Папка экспорта Rocky")
-        if not path:
+        if path:
+            self._start_import([path], folder_mode=True)
+
+    def _start_import(self, paths: list[str], *, folder_mode: bool) -> None:
+        if self.import_worker is not None:
+            QMessageBox.information(
+                self, "Импорт уже выполняется",
+                "Дождитесь завершения текущей загрузки или отмените её.",
+            )
             return
-        try:
-            tables, manifest = load_export_folder(path)
-            if not tables:
-                raise ValueError("В выбранной папке не найдено таблиц.")
-            imported = []
-            for name, frame in tables.items():
-                key = self._add_dataset(name, frame, str(Path(path) / name))
-                imported.append(key)
-            self.manifest = manifest
+        worker = ImportWorker(paths=paths, folder_mode=folder_mode)
+        dialog = QProgressDialog("Подготовка импорта…", "Отмена", 0, 0, self)
+        dialog.setWindowTitle("Импорт данных")
+        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setMinimumDuration(350)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.canceled.connect(worker.cancel)
+
+        worker.signals.progress.connect(self._import_progress)
+        worker.signals.finished.connect(self._import_finished)
+        worker.signals.failed.connect(self._import_failed)
+        worker.signals.cancelled.connect(self._import_cancelled)
+
+        self.import_worker = worker
+        self.import_dialog = dialog
+        self.action_open_file.setEnabled(False)
+        self.action_open_folder.setEnabled(False)
+        self.statusBar().showMessage("Импорт данных выполняется в фоновом потоке…")
+        dialog.show()
+        QThreadPool.globalInstance().start(worker)
+
+    def _import_progress(self, message: str) -> None:
+        if self.import_dialog is not None:
+            self.import_dialog.setLabelText(message)
+
+    def _finish_import_ui(self) -> None:
+        if self.import_dialog is not None:
+            self.import_dialog.close()
+            self.import_dialog.deleteLater()
+        self.import_dialog = None
+        self.import_worker = None
+        self.action_open_file.setEnabled(True)
+        self.action_open_folder.setEnabled(True)
+
+    def _import_finished(self, payload: dict) -> None:
+        self._finish_import_ui()
+        imported = []
+        for dataset in payload.get("datasets", []):
+            key = self._add_dataset(
+                str(dataset["name"]),
+                dataset["frame"],
+                str(dataset.get("source", "")),
+            )
+            imported.append(key)
+
+        self.manifest = payload.get("manifest", {})
+        if imported:
             self._refresh_project_tree()
             self._activate_dataset(imported[0])
-            self.statusBar().showMessage(
-                f"Импортировано таблиц: {len(imported)}. Папка: {path}"
+        warnings = self.manifest.get("warnings", [])
+        if warnings:
+            preview = "\n".join(str(warning) for warning in warnings[:15])
+            QMessageBox.warning(
+                self, "Предупреждения импорта",
+                preview + (f"\n… и ещё {len(warnings) - 15}" if len(warnings) > 15 else ""),
             )
-            warnings = manifest.get("warnings", [])
-            if warnings:
-                preview = "\n".join(str(warning) for warning in warnings[:15])
-                QMessageBox.warning(
-                    self, "Предупреждения экспорта Rocky",
-                    preview + (f"\n… и ещё {len(warnings) - 15}" if len(warnings) > 15 else ""),
-                )
-        except Exception as exc:
-            QMessageBox.critical(self, "Ошибка импорта Rocky", str(exc))
+        self.statusBar().showMessage(
+            f"Импортировано наборов: {len(imported)}. "
+            f"Всего в проекте: {len(self.datasets)}."
+        )
+
+    def _import_failed(self, message: str) -> None:
+        self._finish_import_ui()
+        QMessageBox.critical(self, "Ошибка импорта", message)
+        self.statusBar().showMessage("Импорт завершился с ошибкой.")
+
+    def _import_cancelled(self) -> None:
+        self._finish_import_ui()
+        self.statusBar().showMessage("Импорт отменён. Уже загруженные наборы проекта не изменены.")
+
+    def focus_command_search(self) -> None:
+        self.command_search.setFocus()
+        self.command_search.selectAll()
+
+    def _execute_quick_command(self, command: str | None = None) -> None:
+        query = (command or self.command_search.text()).strip()
+        if not query:
+            return
+        target = query.casefold()
+        match = next(
+            (
+                callback for label, callback in self.quick_commands.items()
+                if label.casefold() == target
+            ),
+            None,
+        )
+        if match is None:
+            candidates = [
+                (label, callback) for label, callback in self.quick_commands.items()
+                if target in label.casefold()
+            ]
+            if len(candidates) == 1:
+                match = candidates[0][1]
+            elif candidates:
+                self.command_search.setFocus()
+                self.command_search.completer().complete()
+                return
+        self.command_search.clear()
+        if match is None:
+            self.statusBar().showMessage(f"Команда не найдена: {query}")
+            return
+        self.command_search.clearFocus()
+        match()
 
     def _refresh_project_tree(self) -> None:
         self.project_tree.blockSignals(True)
