@@ -46,6 +46,15 @@ def _set_preferred(combo: QComboBox, preferred: tuple[str, ...]) -> None:
             return
 
 
+def _make_axis_spin(value: float = 0.0) -> QDoubleSpinBox:
+    widget = QDoubleSpinBox()
+    widget.setRange(-1e6, 1e6)
+    widget.setDecimals(6)
+    widget.setValue(value)
+    widget.setSingleStep(0.1)
+    return widget
+
+
 class ParticleAnalysisPage(QWidget):
     """GUI for ID-based particle kinematics and transport metrics."""
 
@@ -82,6 +91,18 @@ class ParticleAnalysisPage(QWidget):
         self.time_unit.addItem("s", 1.0)
         self.time_unit.addItem("ms", 1e-3)
         self.time_unit.addItem("min", 60.0)
+        self.transport_axis = [_spin for _spin in (_make_axis_spin(1.0), _make_axis_spin(), _make_axis_spin())]
+        self.lateral_axis = [_make_axis_spin(), _make_axis_spin(1.0), _make_axis_spin()]
+        transport_row = QHBoxLayout()
+        lateral_row = QHBoxLayout()
+        for label, widget in zip("XYZ", self.transport_axis):
+            transport_row.addWidget(QLabel(label))
+            transport_row.addWidget(widget)
+        for label, widget in zip("XYZ", self.lateral_axis):
+            lateral_row.addWidget(QLabel(label))
+            lateral_row.addWidget(widget)
+        form.addRow("Направление транспортирования u", transport_row)
+        form.addRow("Поперечное направление v", lateral_row)
         form.addRow("ID частицы", self.id_col)
         form.addRow("Время", self.time_col)
         form.addRow("Координата X", self.x_col)
@@ -189,13 +210,17 @@ class ParticleAnalysisPage(QWidget):
                 length_unit_to_m=float(length_factor),
                 time_unit_to_s=float(time_factor),
             )
-            metrics = directional_transport_metrics(self.derived)
+            metrics = directional_transport_metrics(
+                self.derived,
+                transport_axis=[widget.value() for widget in self.transport_axis],
+                lateral_axis=[widget.value() for widget in self.lateral_axis],
+            )
             valid_ids = int(self.derived[self.id_col.currentText()].nunique())
             self.metrics_label.setText(
                 f"Частиц с данными: {valid_ids:,}    "
                 f"Валидных интервалов скорости: {metrics['samples']:,}\n"
-                f"Средняя скорость по X: {metrics['mean_transport_velocity_m_s']:.6g} м/с    "
-                f"Средняя скорость по Y: {metrics['mean_lateral_velocity_m_s']:.6g} м/с    "
+                f"Средняя проекция на u: {metrics['mean_transport_velocity_m_s']:.6g} м/с    "
+                f"Средняя проекция на v: {metrics['mean_lateral_velocity_m_s']:.6g} м/с    "
                 f"Средний модуль скорости: {metrics['mean_speed_m_s']:.6g} м/с    "
                 f"RMS скорости: {metrics['rms_speed_m_s']:.6g} м/с\n"
                 f"Доля движения в направлении +X: {metrics['forward_fraction_pct']:.2f}%    "
