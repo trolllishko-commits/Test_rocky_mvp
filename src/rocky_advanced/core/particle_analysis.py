@@ -38,8 +38,13 @@ def derive_particle_kinematics(
     missing = [name for name in required if name not in frame.columns]
     if missing:
         raise KeyError("Missing required columns: " + ", ".join(missing))
-    if length_unit_to_m <= 0 or time_unit_to_s <= 0:
-        raise ValueError("Unit conversion factors must be positive")
+    if (
+        not np.isfinite(length_unit_to_m)
+        or not np.isfinite(time_unit_to_s)
+        or length_unit_to_m <= 0
+        or time_unit_to_s <= 0
+    ):
+        raise ValueError("Unit conversion factors must be finite and positive")
 
     out = frame.copy()
     out["_time_s"] = _numeric(out[time_col]) * float(time_unit_to_s)
@@ -89,6 +94,13 @@ def summarize_trajectories(
     time_unit_to_s: float = 1.0,
 ) -> pd.DataFrame:
     """Summarize path length, displacement and mean velocity for each particle."""
+    if (
+        not np.isfinite(length_unit_to_m)
+        or not np.isfinite(time_unit_to_s)
+        or length_unit_to_m <= 0
+        or time_unit_to_s <= 0
+    ):
+        raise ValueError("Unit conversion factors must be finite and positive")
     required = [particle_id_col, time_col, x_col, y_col, z_col]
     missing = [name for name in required if name not in kinematics.columns]
     if missing:
@@ -194,6 +206,17 @@ def vibration_spectrum_metrics(
     Amplitude is the peak amplitude of the dominant FFT component (not peak-to-
     peak amplitude). The dimensionless dynamic coefficient is A*(2*pi*f)^2/g.
     """
+    if (
+        not np.isfinite(length_unit_to_m)
+        or not np.isfinite(time_unit_to_s)
+        or length_unit_to_m <= 0
+        or time_unit_to_s <= 0
+    ):
+        raise ValueError("Unit conversion factors must be finite and positive")
+    if not np.isfinite(gravity_m_s2) or gravity_m_s2 <= 0:
+        raise ValueError("gravity_m_s2 must be finite and positive")
+    if not np.isfinite(uniformity_tolerance) or uniformity_tolerance < 0:
+        raise ValueError("uniformity_tolerance must be finite and non-negative")
     t = np.asarray(time_values, dtype=float) * float(time_unit_to_s)
     x = np.asarray(displacement_values, dtype=float) * float(length_unit_to_m)
     if t.ndim != 1 or x.ndim != 1 or len(t) != len(x):
