@@ -85,7 +85,7 @@ class FlowAnalysisPage(QWidget):
         self.particle_mass = QDoubleSpinBox()
         self.particle_mass.setRange(0.0, 1e6)
         self.particle_mass.setDecimals(9)
-        self.particle_mass.setValue(0.001)
+        self.particle_mass.setValue(0.0)
         self.bin_width = QDoubleSpinBox()
         self.bin_width.setRange(1e-9, 1e9)
         self.bin_width.setDecimals(6)
@@ -206,6 +206,10 @@ class FlowAnalysisPage(QWidget):
             time_factor = float(time_factor)
             source_frame = self.dataset
             mass_column = self.mass_col.currentText() if self.mass_col.currentIndex() > 0 else None
+            if mass_column is None and self.particle_mass.value() <= 0:
+                raise ValueError(
+                    "Введите положительную массу одной частицы в кг или выберите столбец массы."
+                )
             if mass_column is not None:
                 mass_factor = self.mass_unit.currentData()
                 if mass_factor is None:
