@@ -54,6 +54,7 @@ class ParticleAnalysisPage(QWidget):
         self.dataset: pd.DataFrame | None = None
         self.derived: pd.DataFrame | None = None
         self.summary: pd.DataFrame | None = None
+        self.particle_select = QComboBox()
 
         root = QVBoxLayout(self)
         hint = QLabel(
@@ -86,6 +87,8 @@ class ParticleAnalysisPage(QWidget):
         form.addRow("Координата Z", self.z_col)
         form.addRow("Единица координат", self.length_unit)
         form.addRow("Единица времени", self.time_unit)
+        form.addRow("Частица для отображения траектории", self.particle_select)
+        self.particle_select.currentTextChanged.connect(self._plot_selected_particle)
         root.addLayout(form)
 
         actions = QHBoxLayout()
@@ -121,6 +124,7 @@ class ParticleAnalysisPage(QWidget):
         self.dataset = frame
         self.derived = None
         self.summary = None
+        self.particle_select.clear()
         self.export_button.setEnabled(False)
         combos = (self.id_col, self.time_col, self.x_col, self.y_col, self.z_col)
         for combo in combos:
@@ -163,10 +167,12 @@ class ParticleAnalysisPage(QWidget):
             self.summary = summarize_trajectories(
                 self.derived,
                 self.id_col.currentText(),
-                time_col="_time_s",
-                x_col="_x_m",
-                y_col="_y_m",
-                z_col="_z_m",
+                time_col=self.time_col.currentText(),
+                x_col=self.x_col.currentText(),
+                y_col=self.y_col.currentText(),
+                z_col=self.z_col.currentText(),
+                length_unit_to_m=float(self.length_unit.currentData()),
+                time_unit_to_s=float(self.time_unit.currentData()),
             )
             metrics = directional_transport_metrics(self.derived)
             valid_ids = int(self.derived[self.id_col.currentText()].nunique())
@@ -181,6 +187,11 @@ class ParticleAnalysisPage(QWidget):
                 f"в направлении −X: {metrics['backward_fraction_pct']:.2f}%"
             )
             _fill_table(self.table, self.derived)
+            ids = self.derived[self.id_col.currentText()].dropna().drop_duplicates().tolist()
+            self.particle_select.blockSignals(True)
+            self.particle_select.clear()
+            self.particle_select.addItems([str(value) for value in ids[:10000]])
+            self.particle_select.blockSignals(False)
             self.export_button.setEnabled(True)
             self._plot_selected_particle()
         except Exception as exc:
@@ -190,12 +201,20 @@ class ParticleAnalysisPage(QWidget):
         if self.derived is None or self.derived.empty:
             return
         id_name = self.id_col.currentText()
-        first_id = self.derived[id_name].dropna().iloc[0]
-        group = self.derived[self.derived[id_name] == first_id]
+        selected_id = self.particle_select.currentText()
+        if not selected_id:
+            return
+        values = self.derived[id_name]
+        try:
+            parsed_id = values.dtype.type(selected_id)
+        except Exception:
+            parsed_id = selected_id
+        group = self.derived[values.astype(str) == selected_id]
+        first_id = selected_id
         self.path_plot.clear()
         self.path_plot.plot(
-            group["_x_m"].to_numpy(dtype=float),
-            group["_y_m"].to_numpy(dtype=float),
+            pd.to_numeric(group[self.x_col.currentText()], errors="coerce").to_numpy(dtype=float) * float(self.length_unit.currentData()),
+            pd.to_numeric(group[self.y_col.currentText()], errors="coerce").to_numpy(dtype=float) * float(self.length_unit.currentData()),
             pen=pg.mkPen("#60a5fa", width=2),
             symbol="o",
             symbolSize=4,
