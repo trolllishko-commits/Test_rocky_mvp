@@ -6,6 +6,7 @@ from threading import Event
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
+from rocky_advanced.core.demo_data import create_demo_datasets
 from rocky_advanced.core.io import (
     ImportCancelled,
     load_export_folder,
@@ -43,6 +44,7 @@ class WorkspaceLoadWorker(QRunnable):
             loaded: list[dict] = []
             warnings: list[str] = []
             rocky_groups: dict[str, list[dict]] = defaultdict(list)
+            demo_datasets: dict[str, object] | None = None
 
             for descriptor in self.descriptors:
                 self._check_cancel()
@@ -70,6 +72,20 @@ class WorkspaceLoadWorker(QRunnable):
                         raise
                     except Exception as exc:
                         warnings.append(f"{path}: {exc}")
+                elif kind == "demo":
+                    if demo_datasets is None:
+                        demo_datasets = create_demo_datasets()
+                    key = str(descriptor.get("source_key", ""))
+                    if key not in demo_datasets:
+                        warnings.append(
+                            f"{descriptor.get('name', key)}: unknown demonstration dataset key '{key}'"
+                        )
+                        continue
+                    loaded.append({
+                        **descriptor,
+                        "frame": demo_datasets[key],
+                        "source": "Built-in demonstration data",
+                    })
                 elif kind == "rocky_export":
                     if not Path(source_path).is_dir():
                         warnings.append(
