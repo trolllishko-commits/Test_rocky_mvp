@@ -249,7 +249,7 @@ def _export_grid_function_arrays(particles, out_dir, manifest):
             continue
         for step_index in range(0, len(time_set), max(1, int(PARTICLE_TIME_STEP_STRIDE))):
             try:
-                values = _list(grid_function.GetArray(time_step=step_index))
+                values = _list(grid_function.GetArray(time_step=time_set[step_index]))
                 filename = "%s_step_%06d.csv" % (_safe_name(name), step_index)
                 filepath = os.path.join(target_dir, filename)
                 with open(filepath, "w", newline="", encoding="utf-8-sig") as stream:
@@ -273,7 +273,7 @@ def _export_contact_grid_function_arrays(contact_data, study, out_dir, manifest)
     """Export selected contact grid-function arrays with aligned array indices.
 
     Contact result arrays may be large. This is intentionally opt-in and uses
-    the particle time-step stride. Each CSV file contains arrays from one
+    the particle time-step stride. GetArray receives the corresponding Rocky ITimeStep object. Each CSV file contains arrays from one
     saved time step; arrays with incompatible lengths are written separately.
     """
     if not EXPORT_CONTACT_GRID_FUNCTION_ARRAYS:
@@ -309,7 +309,7 @@ def _export_contact_grid_function_arrays(contact_data, study, out_dir, manifest)
         arrays = {}
         for name, grid_function in grid_functions.items():
             try:
-                arrays[str(name)] = _list(grid_function.GetArray(time_step=step_index))
+                arrays[str(name)] = _list(grid_function.GetArray(time_step=time_set[step_index]))
             except Exception as exc:
                 manifest["warnings"].append(
                     "Contact grid function %s at step %s: %s" % (name, step_index, exc)
