@@ -64,7 +64,7 @@ Script: rocky_bridge/script_rocky_advanced_export.py.
 3. Save the Rocky project if it has not been saved yet. The script creates a `Rocky_Advanced_Export` folder next to the active `.rocky` project file.
 4. In Rocky DEM Advanced, use **Import Rocky** and select that folder.
 
-The bridge exports available curves, inventories Grid Functions, and can write particle snapshots using IterParticles(time_step), including optional size/orientation fields when exposed by Rocky. Particle/contact Grid Function array export is opt-in and disabled by default. Values are not converted from Rocky native units.
+The bridge only reads and exports data already saved in Rocky: available curves, Grid Function inventories/arrays, particle snapshots, and any accessible existing process outputs. It does not create or modify User Processes, Trajectory Processes, Eulerian Statistics, solver settings, collection settings, or any object in the Rocky project. New virtual measurement regions, tracking attempts, Eulerian binning, and engineering calculations are performed only in Rocky DEM Advanced. Particle/contact Grid Function array export is opt-in and disabled by default. Values are not converted from Rocky native units.
 
 Important limitations:
 
@@ -73,7 +73,7 @@ Important limitations:
 - Stable particle identity is runtime-probed but not guaranteed by the cited API contract. Particle trajectories must not be reconstructed from row order.
 - Contact histories are available only when the relevant contact collection was enabled during the calculation.
 - Coordinates and time are exported in native model units without conversion. Units must be verified for the source project; a field name alone does not establish a unit. Analysis tools that convert to SI require the user to select the source units explicitly.
-- The bridge is read-only and does not modify the Rocky project or its results.
+- The bridge is strictly read-only: no process creation, property edits, solver changes, or saving back into the Rocky project. If required results were not saved during the original calculation, they cannot be enabled retroactively by this tool.
 
 See docs/ROCKY_API_2025_R1_SP00.md for verified API integration points, docs/PRODUCT_DIRECTION.md for product rationale, and docs/APP_ARCHITECTURE.md for the five-tab engineering post-processing architecture, performance model and implementation stages.
 
