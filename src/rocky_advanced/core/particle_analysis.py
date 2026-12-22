@@ -73,7 +73,7 @@ def derive_particle_kinematics(
     )
     out["horizontal_speed_m_s"] = np.hypot(out["vx_m_s"], out["vy_m_s"])
     out["valid_velocity"] = valid
-    out.drop(columns=["_time_s", "_x_m", "_y_m", "_z_m"], inplace=True)
+    out = out.drop(columns=["_time_s", "_x_m", "_y_m", "_z_m"])
     return out.reset_index(drop=True)
 
 
