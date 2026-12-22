@@ -145,23 +145,24 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
         ])
         for step_index in range(0, len(time_set), stride_t):
             try:
-                # The API tutorial demonstrates IterParticles(time_step=10);
-                # integer indices are used here for reproducible sampling.
-                step_particles = list(particles.IterParticles(time_step=step_index))
+                # IterParticles returns an iterator. Consume it incrementally
+                # instead of copying the entire time step into a Python list.
+                step_iterator = iter(particles.IterParticles(time_step=step_index))
             except Exception as exc:
                 manifest["warnings"].append(
                     "IterParticles at time-step index %s: %s" % (step_index, exc)
                 )
                 continue
 
-            if max_particles:
-                step_particles = step_particles[:max_particles * stride_p]
-            selected = step_particles[::stride_p]
-            if not selected:
-                continue
-            steps_written += 1
             step_time = _time_value(time_set[step_index])
-            for particle_index, particle in enumerate(selected):
+            selected_count = 0
+            step_rows = 0
+            for particle_index, particle in enumerate(step_iterator):
+                if particle_index % stride_p:
+                    continue
+                if max_particles and selected_count >= max_particles:
+                    break
+                selected_count += 1
                 try:
                     x, y, z = float(particle.x), float(particle.y), float(particle.z)
                 except Exception as exc:
@@ -182,11 +183,14 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
                 writer.writerow([
                     step_index,
                     "" if step_time is None else step_time,
-                    particle_index * stride_p,
+                    particle_index,
                     "" if particle_id is None else particle_id,
                     x, y, z,
                 ])
                 rows_written += 1
+                step_rows += 1
+            if step_rows:
+                steps_written += 1
 
     manifest["files"].append({
         "entity": "Particles", "kind": "particle_snapshots",
