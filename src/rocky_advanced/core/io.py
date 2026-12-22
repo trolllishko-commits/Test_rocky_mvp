@@ -8,6 +8,7 @@ from typing import Callable
 import pandas as pd
 
 SUPPORTED = {".csv", ".xlsx", ".xls", ".parquet", ".feather"}
+SUPPORTED_IMPORT = SUPPORTED | {".stl"}
 DEFAULT_CHUNK_SIZE = 250_000
 
 
