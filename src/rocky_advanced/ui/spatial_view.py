@@ -250,6 +250,7 @@ class SpatialView(QWidget):
     def _show_mesh_only(self) -> bool:
         if not OPENGL_AVAILABLE or self.mesh_vertices is None:
             return False
+        self._clear_view()
         vertices = self.mesh_vertices * float(self.mesh_scale.value())
         if not np.isfinite(vertices).all() or not len(vertices):
             return False
