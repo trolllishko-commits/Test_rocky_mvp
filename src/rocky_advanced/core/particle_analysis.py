@@ -157,6 +157,8 @@ def directional_transport_metrics(
 
     axis = unit(transport_axis, "transport_axis")
     lateral = unit(lateral_axis, "lateral_axis")
+    if abs(float(np.dot(axis, lateral))) > 1e-6:
+        raise ValueError("lateral_axis must be orthogonal to transport_axis")
     velocity = kinematics[required].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     velocity = velocity[np.isfinite(velocity).all(axis=1)]
     if not len(velocity):
