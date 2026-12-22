@@ -100,7 +100,7 @@ def _time_value(time_step):
     if isinstance(time_step, (int, float)):
         return float(time_step)
     value, _ = _read_optional_attribute(
-        time_step, ("time", "Time", "value", "Value", "GetTime", "GetValue")
+        time_step, ("time", "Time", "value", "Value", "GetTime", "GetValue", "GetTimeValue", "GetElapsedTime")
     )
     if value is not None:
         try:
@@ -197,9 +197,9 @@ def _export_particle_snapshots(study, particles, out_dir, manifest):
     manifest["capabilities"]["particle_snapshots_exported"] = rows_written > 0
     manifest["particle_snapshot_schema"] = {
         "coordinate_fields": ["x", "y", "z"],
-        "coordinate_unit": "m (Rocky API native coordinate unit; verify project display unit)",
+        "coordinate_unit": "native model length unit; not converted; verify the source project unit system",
         "time_field": "time_s",
-        "time_unit": "s when the API time-step object is numerically convertible; otherwise blank",
+        "time_unit": "native simulation time unit; verify the source project unit system; blank if timestep value is unavailable",
         "particle_index_scope": "within one snapshot only; not a persistent particle identifier",
         "stable_particle_id_available": bool(id_attribute and id_missing_count == 0 and id_available_count > 0),
         "particle_id_runtime_attribute": id_attribute,
