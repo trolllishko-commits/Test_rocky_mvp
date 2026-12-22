@@ -140,23 +140,28 @@ class FlowAnalysisPage(QWidget):
         self.dataset = frame
         self.crossings_a = self.crossings_b = self.flow = self.rtd = self.segregation = None
         self.export_button.setEnabled(False)
-        for combo in (self.id_col, self.time_col, self.x_col, self.y_col, self.z_col):
+        self.id_col.blockSignals(True)
+        self.id_col.clear()
+        if frame is not None:
+            self.id_col.addItems([str(c) for c in frame.columns])
+        self.id_col.blockSignals(False)
+        numeric_names = [] if frame is None else [
+            str(c) for c in frame.select_dtypes(include="number").columns
+        ]
+        for combo in (self.time_col, self.x_col, self.y_col, self.z_col):
             combo.blockSignals(True)
             combo.clear()
-            if frame is not None:
-                combo.addItems([str(c) for c in frame.columns])
+            combo.addItems(numeric_names)
             combo.blockSignals(False)
         self.diameter_col.blockSignals(True)
         self.diameter_col.clear()
         self.diameter_col.addItem("Не выбрано")
-        if frame is not None:
-            self.diameter_col.addItems([str(c) for c in frame.columns])
+        self.diameter_col.addItems(numeric_names)
         self.diameter_col.blockSignals(False)
         self.mass_col.blockSignals(True)
         self.mass_col.clear()
         self.mass_col.addItem("Постоянная масса частицы", None)
-        if frame is not None:
-            self.mass_col.addItems([str(c) for c in frame.columns])
+        self.mass_col.addItems(numeric_names)
         self.mass_col.blockSignals(False)
         self.mass_unit.setEnabled(self.mass_col.currentIndex() > 0)
         if frame is None:
