@@ -12,6 +12,7 @@ from rocky_advanced.ui.analysis_pages import ParticleAnalysisPage,VibrationAnaly
 from rocky_advanced.ui.flow_analysis_page import FlowAnalysisPage
 from rocky_advanced.ui.contact_analysis_page import ContactAnalysisPage
 from rocky_advanced.ui.screening_analysis_page import ScreeningAnalysisPage
+from rocky_advanced.ui.comparison_page import ComparisonPage
 
 STYLE="""
 QMainWindow,QWidget{background:#101827;color:#e5e7eb;font-family:Segoe UI;font-size:10pt}
@@ -43,7 +44,7 @@ class MainWindow(QMainWindow):
   self.stats_page=QWidget();sl=QVBoxLayout(self.stats_page);self.stats_table=QTableWidget();sl.addWidget(QLabel("Описательная статистика и контроль качества данных"));sl.addWidget(self.stats_table);self.tabs.addTab(self.stats_page,"Статистика")
   self.size_page=QWidget();sz=QVBoxLayout(self.size_page);form=QHBoxLayout();form.addWidget(QLabel("Колонка размера"));self.size_col=QComboBox();form.addWidget(self.size_col);form.addWidget(QLabel("Интервалы"));self.bins=QSpinBox();self.bins.setRange(5,200);self.bins.setValue(30);form.addWidget(self.bins);btn=QPushButton("Рассчитать распределение");btn.clicked.connect(self.calc_size);form.addWidget(btn);sz.addLayout(form);self.size_table=QTableWidget();sz.addWidget(self.size_table);self.tabs.addTab(self.size_page,"Гранулометрия")
   self.mix_page=QWidget();mx=QVBoxLayout(self.mix_page);mf=QFormLayout();self.mix_col=QComboBox();mf.addRow("Колонка концентрации / состава",self.mix_col);mb=QPushButton("Рассчитать CV смешивания");mb.clicked.connect(self.calc_mix);mf.addRow(mb);mx.addLayout(mf);self.mix_result=QLabel("Выберите колонку с измерениями состава смеси.");self.mix_result.setStyleSheet("font-size:16pt;padding:20px");mx.addWidget(self.mix_result);mx.addStretch();self.tabs.addTab(self.mix_page,"Смешивание")
-  self.compare_page=QWidget();cp=QVBoxLayout(self.compare_page);self.compare_note=QLabel("Загрузите второй CSV/XLSX через меню импорта сравнения в следующем обновлении. Сейчас доступен импорт одного набора данных.");self.compare_note.setWordWrap(True);cp.addWidget(self.compare_note);self.tabs.addTab(self.compare_page,"Сравнение")
+  self.compare_page=ComparisonPage();self.tabs.addTab(self.compare_page,"Сравнение")
   self.particle_page=ParticleAnalysisPage();self.tabs.addTab(self.particle_page,"Движение частиц")
   self.vibration_page=VibrationAnalysisPage();self.tabs.addTab(self.vibration_page,"Вибрации и FFT")
   self.flow_page=FlowAnalysisPage();self.tabs.addTab(self.flow_page,"Потоки и RTD")
@@ -85,7 +86,7 @@ class MainWindow(QMainWindow):
   for i in range(len(st)):
    for j,c in enumerate(st.columns):self.stats_table.setItem(i,j,QTableWidgetItem(str(st.iloc[i,j])))
   self.stats_table.resizeColumnsToContents();self.plot_series(self.series.currentText())
-  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df);self.contact_page.set_dataset(df);self.screening_page.set_dataset(df)
+  self.particle_page.set_dataset(df);self.vibration_page.set_dataset(df);self.flow_page.set_dataset(df);self.contact_page.set_dataset(df);self.screening_page.set_dataset(df);self.compare_page.set_datasets(self.tables)
  def select_dataset(self,name):
   if name in self.tables and name!=self.active:self.active=name;self.refresh()
  def plot_series(self,name):
