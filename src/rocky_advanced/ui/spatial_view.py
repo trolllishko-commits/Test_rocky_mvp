@@ -175,7 +175,7 @@ class SpatialView(QWidget):
     def _map_colors(self, rows: np.ndarray) -> tuple[np.ndarray, str]:
         count = len(rows)
         colors = np.tile(np.array([[0.25, 0.65, 0.95, 0.9]], dtype=float), (count, 1))
-        field = self.color_col.currentData()
+        field = self.color_col.currentText() if self.color_col.currentIndex() > 0 else None
         if field is None or self.frame is None:
             return colors, "однотонная окраска"
 
@@ -206,7 +206,7 @@ class SpatialView(QWidget):
         return colors, f"{field}: {len(categories)} категорий"
 
     def _map_sizes(self, rows: np.ndarray) -> tuple[float | np.ndarray, str]:
-        field = self.size_col.currentData()
+        field = self.size_col.currentText() if self.size_col.currentIndex() > 0 else None
         if field is None or self.frame is None:
             return self.point_size.value(), "одинаковый размер"
         values = pd.to_numeric(self.frame.iloc[rows][field], errors="coerce").to_numpy(dtype=float)
