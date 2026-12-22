@@ -240,7 +240,7 @@ class MainWindow(QMainWindow):
         self.action_reset_filter = QAction("Сбросить Pipeline активного набора", self)
         self.action_reset_filter.triggered.connect(self.reset_pipeline)
         self.action_command_search = QAction("Быстрый поиск команд", self)
-        self.action_command_search.setShortcut(QKeySequence("Ctrl+K"))
+        self.action_command_search.setShortcuts([QKeySequence("Ctrl+K"), QKeySequence("Ctrl+Space")])
         self.action_command_search.setShortcutContext(Qt.WindowShortcut)
         self.action_command_search.triggered.connect(self.focus_command_search)
         self.addAction(self.action_command_search)
@@ -476,7 +476,7 @@ class MainWindow(QMainWindow):
         completer.setCompletionMode(QCompleter.PopupCompletion)
         self.command_search.setCompleter(completer)
         self.command_search.returnPressed.connect(self._execute_quick_command)
-        completer.activated.connect(self._execute_quick_command)
+        completer.activated[str].connect(self._execute_quick_command)
         toolbar.addWidget(self.command_search)
         self.addToolBar(Qt.TopToolBarArea, toolbar)
 
@@ -1043,6 +1043,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.play_timer.stop()
+        if self.import_worker is not None:
+            self.import_worker.cancel()
         super().closeEvent(event)
 
 
