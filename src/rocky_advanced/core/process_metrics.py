@@ -145,27 +145,48 @@ def residence_times(
     inlet_direction: int | None = 1,
     outlet_direction: int | None = 1,
 ) -> pd.DataFrame:
-    """Pair first inlet event with the first later outlet event for each particle."""
+    """Pair each particle's first inlet event with its first later outlet event."""
     for name, frame in (("inlet_events", inlet_events), ("outlet_events", outlet_events)):
         for column in (particle_id_col, "time_s", "direction"):
             if column not in frame.columns:
                 raise KeyError(f"{name} is missing {column}")
 
-    def first_event(frame: pd.DataFrame, direction: int | None, label: str) -> pd.DataFrame:
-        data = frame.copy()
-        data["time_s"] = pd.to_numeric(data["time_s"], errors="coerce")
-        data = data.dropna(subset=[particle_id_col, "time_s"])
-        if direction is not None:
-            data = data[data["direction"] == direction]
-        data = data.sort_values("time_s").drop_duplicates(particle_id_col, keep="first")
-        return data[[particle_id_col, "time_s"]].rename(columns={"time_s": label})
+    inlet = inlet_events.copy()
+    outlet = outlet_events.copy()
+    inlet["time_s"] = pd.to_numeric(inlet["time_s"], errors="coerce")
+    outlet["time_s"] = pd.to_numeric(outlet["time_s"], errors="coerce")
+    inlet = inlet.dropna(subset=[particle_id_col, "time_s"])
+    outlet = outlet.dropna(subset=[particle_id_col, "time_s"])
+    if inlet_direction is not None:
+        inlet = inlet[inlet["direction"] == inlet_direction]
+    if outlet_direction is not None:
+        outlet = outlet[outlet["direction"] == outlet_direction]
 
-    inlet = first_event(inlet_events, inlet_direction, "inlet_time_s")
-    outlet = first_event(outlet_events, outlet_direction, "outlet_time_s")
-    paired = inlet.merge(outlet, on=particle_id_col, how="inner")
-    paired = paired[paired["outlet_time_s"] >= paired["inlet_time_s"]].copy()
-    paired["residence_time_s"] = paired["outlet_time_s"] - paired["inlet_time_s"]
-    return paired.sort_values("residence_time_s").reset_index(drop=True)
+    inlet = inlet.sort_values("time_s").drop_duplicates(particle_id_col, keep="first")
+    outlet_groups = {
+        particle_id: group.sort_values("time_s")["time_s"].to_numpy(dtype=float)
+        for particle_id, group in outlet.groupby(particle_id_col, sort=False)
+    }
+    rows = []
+    for row in inlet[[particle_id_col, "time_s"]].itertuples(index=False, name=None):
+        particle_id, inlet_time = row
+        candidates = outlet_groups.get(particle_id)
+        if candidates is None:
+            continue
+        later = candidates[candidates >= float(inlet_time)]
+        if not len(later):
+            continue
+        outlet_time = float(later[0])
+        rows.append({
+            particle_id_col: particle_id,
+            "inlet_time_s": float(inlet_time),
+            "outlet_time_s": outlet_time,
+            "residence_time_s": outlet_time - float(inlet_time),
+        })
+    return pd.DataFrame(
+        rows,
+        columns=[particle_id_col, "inlet_time_s", "outlet_time_s", "residence_time_s"],
+    ).sort_values("residence_time_s").reset_index(drop=True)
 
 
 def segregation_profile(
