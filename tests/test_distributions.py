@@ -22,7 +22,7 @@ def test_weighted_distribution_reports_weight_share_and_cumulative_share():
     )
     assert summary["weighted"] is True
     assert table["weight_sum"].tolist() == pytest.approx([20.0, 2.0])
-    assert table["weighted_fraction_pct"].tolist() == pytest.approx([100 * 20 / 22, 100 / 22])
+    assert table["weighted_fraction_pct"].tolist() == pytest.approx([100 * 20 / 22, 100 * 2 / 22])
     assert table["cumulative_weighted_pct"].iloc[-1] == pytest.approx(100.0)
 
 
