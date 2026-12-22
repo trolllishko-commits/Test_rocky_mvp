@@ -24,6 +24,8 @@ MAX_PARTICLES_PER_TIMESTEP = 0  # 0 means no cap
 EXPORT_PARTICLE_SNAPSHOTS = True
 EXPORT_GRID_FUNCTION_ARRAYS = False
 GRID_FUNCTIONS_TO_EXPORT = ["Absolute Translational Velocity"]
+EXPORT_CONTACT_GRID_FUNCTION_ARRAYS = False
+CONTACT_GRID_FUNCTION_FILTERS = ("coordinate", "overlap", "force", "particle")
 
 
 def _list(value):
@@ -262,6 +264,93 @@ def _export_grid_function_arrays(particles, out_dir, manifest):
                 )
 
 
+
+def _export_contact_grid_function_arrays(contact_data, study, out_dir, manifest):
+    """Export selected contact grid-function arrays with aligned array indices.
+
+    Contact result arrays may be large. This is intentionally opt-in and uses
+    the particle time-step stride. Each CSV file contains arrays from one
+    saved time step; arrays with incompatible lengths are written separately.
+    """
+    if not EXPORT_CONTACT_GRID_FUNCTION_ARRAYS:
+        return
+
+    available = manifest.get("grid_functions", {}).get("ContactData", [])
+    selected = [
+        name for name in available
+        if any(token in str(name).lower() for token in CONTACT_GRID_FUNCTION_FILTERS)
+    ]
+    if not selected:
+        manifest["warnings"].append(
+            "Contact grid functions were requested, but no names matched the configured filters."
+        )
+        return
+
+    try:
+        time_set = list(study.GetTimeSet())
+    except Exception as exc:
+        manifest["warnings"].append("Study time set unavailable for contact arrays: %s" % exc)
+        return
+
+    grid_functions = {}
+    for name in selected:
+        try:
+            grid_functions[name] = contact_data.GetGridFunction(name)
+        except Exception as exc:
+            manifest["warnings"].append("Contact GetGridFunction(%s): %s" % (name, exc))
+
+    target_dir = os.path.join(out_dir, "contacts")
+    os.makedirs(target_dir, exist_ok=True)
+    for step_index in range(0, len(time_set), max(1, int(PARTICLE_TIME_STEP_STRIDE))):
+        arrays = {}
+        for name, grid_function in grid_functions.items():
+            try:
+                arrays[str(name)] = _list(grid_function.GetArray(time_step=step_index))
+            except Exception as exc:
+                manifest["warnings"].append(
+                    "Contact grid function %s at step %s: %s" % (name, step_index, exc)
+                )
+        if not arrays:
+            continue
+
+        lengths = set(len(values) for values in arrays.values())
+        if len(lengths) == 1:
+            length = next(iter(lengths))
+            filename = "contact_properties_step_%06d.csv" % step_index
+            filepath = os.path.join(target_dir, filename)
+            names = list(arrays)
+            with open(filepath, "w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["array_index"] + names)
+                for index in range(length):
+                    writer.writerow([index] + [arrays[name][index] for name in names])
+            manifest["files"].append({
+                "entity": "ContactData", "kind": "contact_grid_functions",
+                "time_step_index": step_index,
+                "file": "contacts/" + filename,
+                "fields": names, "samples": length, "status": "available",
+            })
+        else:
+            for name, values in arrays.items():
+                filename = "%s_step_%06d.csv" % (_safe_name(name), step_index)
+                filepath = os.path.join(target_dir, filename)
+                with open(filepath, "w", newline="", encoding="utf-8-sig") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(["array_index", str(name)])
+                    writer.writerows(enumerate(values))
+                manifest["files"].append({
+                    "entity": "ContactData", "kind": "contact_grid_function",
+                    "name": name, "time_step_index": step_index,
+                    "file": "contacts/" + filename,
+                    "samples": len(values), "status": "available",
+                })
+            manifest["warnings"].append(
+                "Contact grid-function arrays had different lengths at step %s; "
+                "they were exported separately and must not be joined by row order."
+                % step_index
+            )
+
+
 def main():
     if "app" not in globals():
         raise RuntimeError("Run this script from the Rocky PrePost Scripts panel")
@@ -307,6 +396,7 @@ def main():
                 manifest["capabilities"]["contact_collection_enabled"] = None
         _export_curves(contact_data, "ContactData", out_dir, manifest)
         _grid_function_inventory(contact_data, "ContactData", manifest)
+        _export_contact_grid_function_arrays(contact_data, study, out_dir, manifest)
     except Exception as exc:
         manifest["capabilities"]["contact_data_object"] = False
         manifest["warnings"].append("Contact data unavailable: %s" % exc)
@@ -316,7 +406,8 @@ def main():
         "Particle x/y/z coordinates are read from IterParticles(time_step).",
         "Particle identifiers are runtime-probed and are not assumed to exist.",
         "particle_index is local to one snapshot and must not be used for trajectory matching.",
-        "Grid-function names are inventoried. Array export is opt-in via EXPORT_GRID_FUNCTION_ARRAYS.",
+        "Particle grid-function array export is opt-in via EXPORT_GRID_FUNCTION_ARRAYS.",
+        "Contact grid-function export is opt-in via EXPORT_CONTACT_GRID_FUNCTION_ARRAYS; available arrays are only exported when the requested properties were saved.",
         "Contact histories depend on contact-data collection settings in the source Rocky study.",
         "The bridge is read-only and does not modify the Rocky project or simulation results.",
     ]
